@@ -10,6 +10,7 @@
 | 역할 | 볼 수 있는 부서 | 할 수 있는 일 |
 |---|---|---|
 | 관리자 | 전체 | 부서 생성·수정·삭제, 모든 계정 관리, 아래 전부 |
+| 교역자 | 담당 부서 | 서기 권한 전부 + 서기·교사 계정 생성·비밀번호 재설정·삭제 |
 | 서기 | 담당 부서 | 반·학생 추가·수정·삭제, 교사 계정 생성·비밀번호 재설정·삭제, 출석·달란트 입력 |
 | 교사 | 담당 부서 | 출석·달란트 입력, 새친구 추가, 명부 조회 |
 
@@ -21,6 +22,7 @@
 1. Supabase SQL Editor 에서 차례로 실행
    - `supabase/migrations/001_initial_schema.sql`
    - `supabase/migrations/002_department_permissions.sql`
+   - `supabase/migrations/003_pastor_role.sql`
 2. Supabase > Authentication > Sign In / Providers 에서 **Allow new users to sign up 끄기**
 3. 첫 관리자 계정 만들기: `002_department_permissions.sql` 맨 아래 안내 참고
 4. `.env.example` 을 `.env.local` 로 복사하고 값 채우기

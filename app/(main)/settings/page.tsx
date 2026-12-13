@@ -7,11 +7,11 @@ import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accounts";
 import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
-import { ROLE_LABEL, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
+import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
 export default function SettingsPage() {
   const deps = useDepartments();
-  const { me, memberships, isAdmin, canManage, loading } = useMe();
+  const { me, memberships, isAdmin, canManage, rankIn, loading } = useMe();
 
   if (loading || deps.loading) return <p>불러오는 중...</p>;
   if (!me) {
@@ -37,10 +37,11 @@ export default function SettingsPage() {
           {deps.selected && canManage(deps.selected.id) ? (
             <>
               <ClassesManager key={`c${deps.selected.id}`} department={deps.selected} />
-              <AccountsManager key={`a${deps.selected.id}`} department={deps.selected} me={me} isAdmin={isAdmin} />
+              <AccountsManager key={`a${deps.selected.id}`} department={deps.selected} me={me} isAdmin={isAdmin}
+                myRank={rankIn(deps.selected.id)} />
             </>
           ) : (
-            <p className="muted">반과 계정 관리는 부서 서기와 관리자만 할 수 있습니다.</p>
+            <p className="muted">반과 계정 관리는 관리자, 부서 교역자, 서기만 할 수 있습니다.</p>
           )}
         </>
       )}
@@ -248,7 +249,7 @@ function ClassesManager({ department }: { department: Department }) {
 
 type Account = Staff & { role: StaffRole };
 
-function AccountsManager({ department, me, isAdmin }: { department: Department; me: Staff; isAdmin: boolean }) {
+function AccountsManager({ department, me, isAdmin, myRank }: { department: Department; me: Staff; isAdmin: boolean; myRank: number }) {
   const supabase = useMemo(() => createClient(), []);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [admins, setAdmins] = useState<Staff[]>([]);
@@ -267,7 +268,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
     setAccounts(
       list.filter((l) => byId.has(l.user_id))
         .map((l) => ({ ...byId.get(l.user_id)!, role: l.role }))
-        .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "secretary" ? -1 : 1)),
+        .sort((a, b) => ROLE_RANK[b.role] - ROLE_RANK[a.role] || a.name.localeCompare(b.name)),
     );
     if (isAdmin) {
       const { data } = await supabase.from("staff").select("*").eq("is_admin", true).order("name");
@@ -306,9 +307,9 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
     load();
   }
 
-  // 서기는 교사 계정만, 관리자는 모든 계정 관리 가능 (최종 판단은 서버가 함)
+  // 나보다 낮은 역할의 계정만 관리 가능 (화면 표시용, 최종 판단은 서버가 함)
   const canEdit = (a: Account | Staff) =>
-    a.user_id !== me.user_id && (isAdmin || ("role" in a && a.role === "teacher" && !a.is_admin));
+    a.user_id !== me.user_id && (isAdmin || ("role" in a && !a.is_admin && myRank > ROLE_RANK[a.role]));
 
   const rows = (list: (Account | Staff)[], label: (a: Account | Staff) => string) =>
     list.map((a) => (
@@ -354,7 +355,8 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
           value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole | "admin" })}>
           <option value="teacher">교사</option>
-          {isAdmin && <option value="secretary">서기</option>}
+          {myRank > ROLE_RANK.secretary && <option value="secretary">서기</option>}
+          {isAdmin && <option value="pastor">교역자</option>}
           {isAdmin && <option value="admin">관리자 (전체 부서)</option>}
         </select>
         <button type="submit" disabled={busy}>계정 만들기</button>

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { DepartmentStaff, Staff } from "@/lib/types";
+import { ROLE_RANK, type DepartmentStaff, type Staff } from "@/lib/types";
 
 /** 화면 표시용 내 권한 정보. 실제 권한 검사는 DB(RLS)와 서버 액션이 한다. */
 export function useMe() {
@@ -25,9 +25,15 @@ export function useMe() {
     })();
   }, []);
 
-  const canManage = (departmentId: number | undefined | null) =>
-    !!me && (me.is_admin ||
-      memberships.some((m) => m.department_id === departmentId && m.role === "secretary"));
+  /** 부서에서 내 서열 (관리자 99, 교역자 3, 서기 2, 교사 1, 없음 0) */
+  const rankIn = (departmentId: number | undefined | null) => {
+    if (!me) return 0;
+    if (me.is_admin) return 99;
+    const m = memberships.find((x) => x.department_id === departmentId);
+    return m ? ROLE_RANK[m.role] : 0;
+  };
+  // 반/학생/계정 관리: 관리자, 교역자, 서기
+  const canManage = (departmentId: number | undefined | null) => rankIn(departmentId) >= ROLE_RANK.secretary;
 
-  return { me, memberships, loading, canManage, isAdmin: !!me?.is_admin };
+  return { me, memberships, loading, canManage, rankIn, isAdmin: !!me?.is_admin };
 }

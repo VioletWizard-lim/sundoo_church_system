@@ -50,7 +50,7 @@ export interface Service {
   memo: string | null;
 }
 
-export type StaffRole = "secretary" | "teacher";
+export type StaffRole = "pastor" | "secretary" | "teacher";
 
 export interface Staff {
   user_id: string;
@@ -65,4 +65,7 @@ export interface DepartmentStaff {
   role: StaffRole;
 }
 
-export const ROLE_LABEL: Record<StaffRole, string> = { secretary: "서기", teacher: "교사" };
+export const ROLE_LABEL: Record<StaffRole, string> = { pastor: "교역자", secretary: "서기", teacher: "교사" };
+
+/** 역할 서열: 자기보다 낮은 역할의 계정만 만들고 관리할 수 있다 (관리자는 전부) */
+export const ROLE_RANK: Record<StaffRole, number> = { pastor: 3, secretary: 2, teacher: 1 };

@@ -3,7 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { LOGIN_ID_PATTERN, LOGIN_ID_RULE, loginIdToEmail, validatePassword } from "@/lib/auth";
-import type { DepartmentStaff, StaffRole } from "@/lib/types";
+import { ROLE_RANK, type DepartmentStaff, type StaffRole } from "@/lib/types";
 
 /**
  * 계정 관리 서버 액션.
@@ -16,7 +16,18 @@ type Result = { ok: true } | { ok: false; error: string };
 interface Caller {
   userId: string;
   isAdmin: boolean;
-  managedDepartments: Set<number>; // 서기로 있는 부서
+  roles: Map<number, StaffRole>; // 부서별 내 역할
+}
+
+/** 호출자의 해당 부서 서열 (관리자 99, 소속 없음 0) */
+function rankIn(caller: Caller, departmentId: number): number {
+  if (caller.isAdmin) return 99;
+  const role = caller.roles.get(departmentId);
+  return role ? ROLE_RANK[role] : 0;
+}
+
+function isStaffRole(v: unknown): v is StaffRole {
+  return v === "pastor" || v === "secretary" || v === "teacher";
 }
 
 async function getCaller(): Promise<Caller | null> {
@@ -35,13 +46,11 @@ async function getCaller(): Promise<Caller | null> {
   return {
     userId: user.id,
     isAdmin: staff.is_admin,
-    managedDepartments: new Set(
-      (memberships ?? []).filter((m) => m.role === "secretary").map((m) => m.department_id),
-    ),
+    roles: new Map((memberships ?? []).map((m) => [m.department_id, m.role as StaffRole])),
   };
 }
 
-/** 서기가 다른 계정을 건드려도 되는지: 대상이 '교사로만' 있고, 그 부서를 모두 내가 관리할 때 */
+/** 다른 계정을 관리해도 되는지: 대상이 소속된 모든 부서에서 내 서열이 대상보다 높을 때 */
 async function canManageAccount(caller: Caller, targetUserId: string): Promise<boolean> {
   if (caller.isAdmin) return true;
   const admin = createAdminClient();
@@ -52,7 +61,7 @@ async function canManageAccount(caller: Caller, targetUserId: string): Promise<b
   if (!target || target.is_admin) return false;
   const list = (memberships ?? []) as Pick<DepartmentStaff, "department_id" | "role">[];
   if (list.length === 0) return false;
-  return list.every((m) => m.role === "teacher" && caller.managedDepartments.has(m.department_id));
+  return list.every((m) => isStaffRole(m.role) && rankIn(caller, m.department_id) > ROLE_RANK[m.role]);
 }
 
 const DENIED: Result = { ok: false, error: "권한이 없습니다." };
@@ -77,14 +86,15 @@ export async function createAccount(input: {
   if (!name || name.length > 30) return { ok: false, error: "이름을 1~30자로 입력해 주세요." };
   const pwError = validatePassword(password);
   if (pwError) return { ok: false, error: pwError };
-  if (!["admin", "secretary", "teacher"].includes(role)) return { ok: false, error: "역할이 올바르지 않습니다." };
+  if (role !== "admin" && !isStaffRole(role)) return { ok: false, error: "역할이 올바르지 않습니다." };
 
-  // 권한: 관리자/서기 계정은 관리자만, 교사 계정은 관리자 또는 해당 부서 서기
+  // 권한: 관리자 계정은 관리자만, 그 외에는 해당 부서에서 나보다 낮은 역할만
+  //   교역자 -> 서기/교사, 서기 -> 교사
   if (role === "admin") {
     if (!caller.isAdmin) return DENIED;
   } else {
     if (departmentId == null || !Number.isInteger(departmentId)) return { ok: false, error: "부서를 선택해 주세요." };
-    if (!caller.isAdmin && (role !== "teacher" || !caller.managedDepartments.has(departmentId))) return DENIED;
+    if (rankIn(caller, departmentId) <= ROLE_RANK[role]) return DENIED;
   }
 
   const admin = createAdminClient();
@@ -159,6 +169,7 @@ export async function setDepartmentRole(
 ): Promise<Result> {
   const caller = await getCaller();
   if (!caller?.isAdmin) return DENIED;
+  if (role !== null && !isStaffRole(role)) return { ok: false, error: "역할이 올바르지 않습니다." };
   const admin = createAdminClient();
   const { error } =
     role === null
