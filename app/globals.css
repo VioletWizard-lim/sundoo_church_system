@@ -104,3 +104,8 @@ input.talent { width: 4.5rem; text-align: right; }
 
 .move { display: inline-flex; gap: .25rem; }
 .move button { padding: .2rem .45rem; font-size: .75rem; line-height: 1; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--border); margin: 1rem 0; }
+.tabs .tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  color: var(--muted); padding: .6rem 1rem; margin-bottom: -1px; }
+.tabs .tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }

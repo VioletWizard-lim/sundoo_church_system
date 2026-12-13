@@ -9,9 +9,13 @@ import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accou
 import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
+/** 탭: 계정 관리 / 부서 관리(관리자) / 부서별 탭(관리 가능한 부서마다 하나) */
+type TabKey = "accounts" | "departments" | `dept-${number}`;
+
 export default function SettingsPage() {
   const deps = useDepartments();
   const { me, memberships, isAdmin, canManage, rankIn, loading, error } = useMe();
+  const [tab, setTab] = useState<TabKey | null>(null);
 
   if (loading || deps.loading) return <p>불러오는 중...</p>;
   if (error) {
@@ -27,27 +31,50 @@ export default function SettingsPage() {
         .map((m) => `${deps.departments.find((d) => d.id === m.department_id)?.name ?? ""} ${ROLE_LABEL[m.role]}`)
         .join(", ");
 
+  // 보이는 탭은 권한에 따라 다름 (실제 권한 검사는 DB 와 서버가 함)
+  const managed = deps.departments.filter((d) => canManage(d.id));
+  const tabs: { key: TabKey; label: string }[] = [
+    { key: "accounts", label: "계정 관리" },
+    ...(isAdmin ? [{ key: "departments" as const, label: "부서 관리" }] : []),
+    ...managed.map((d) => ({ key: `dept-${d.id}` as const, label: d.name })),
+  ];
+  const current = tabs.find((t) => t.key === tab)?.key ?? "accounts";
+  const currentDept = managed.find((d) => current === `dept-${d.id}`);
+  // 계정 관리 탭의 부서 선택: 관리 가능한 부서 중에서
+  const accountDept = managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
+
   return (
     <>
       <h1>설정</h1>
-      <MyAccount me={me} roles={myRoles} />
-      {isAdmin && <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />}
-      {deps.departments.length > 0 && (
+      <div className="tabs" role="tablist">
+        {tabs.map((t) => (
+          <button key={t.key} role="tab" aria-selected={current === t.key}
+            className={current === t.key ? "tab active" : "tab"} onClick={() => setTab(t.key)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {current === "accounts" && (
         <>
-          <div className="toolbar">
-            <DepartmentSelect departments={deps.departments} selected={deps.selected} onChange={deps.setSelectedId} />
-          </div>
-          {deps.selected && canManage(deps.selected.id) ? (
+          <MyAccount me={me} roles={myRoles} />
+          {accountDept && (
             <>
-              <ClassesManager key={`c${deps.selected.id}`} department={deps.selected} />
-              <AccountsManager key={`a${deps.selected.id}`} department={deps.selected} me={me} isAdmin={isAdmin}
-                myRank={rankIn(deps.selected.id)} />
+              <div className="toolbar">
+                <DepartmentSelect departments={managed} selected={accountDept} onChange={deps.setSelectedId} />
+              </div>
+              <AccountsManager key={`a${accountDept.id}`} department={accountDept} me={me} isAdmin={isAdmin}
+                myRank={rankIn(accountDept.id)} />
             </>
-          ) : (
-            <p className="muted">반과 계정 관리는 관리자, 부서 교역자, 서기만 할 수 있습니다.</p>
           )}
         </>
       )}
+
+      {current === "departments" && isAdmin && (
+        <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />
+      )}
+
+      {currentDept && <ClassesManager key={`c${currentDept.id}`} department={currentDept} />}
     </>
   );
 }
