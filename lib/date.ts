@@ -18,3 +18,31 @@ export function shortDate(ymd: string): string {
   const [, m, d] = ymd.split("-");
   return `${Number(m)}월 ${Number(d)}일`;
 }
+
+/** 'YYYY-MM-DD' -> 로컬 시간 Date */
+export function fromYmd(ymd: string): Date {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** 날짜에 n 주를 더함 */
+export function addWeeks(ymd: string, n: number): string {
+  const d = fromYmd(ymd);
+  d.setDate(d.getDate() + n * 7);
+  return toYmd(d);
+}
+
+/** 주일 표시: '2026-12-13' -> '2주차 - 2026년 12월 13일' (그 달의 몇 번째 주일인지) */
+export function sundayLabel(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return `${Math.ceil(d / 7)}주차 - ${y}년 ${m}월 ${d}일`;
+}
+
+/** 이번 주일부터 작년 1월 첫 주일까지 (최신순) */
+export function recentSundays(): string[] {
+  const latest = lastSunday();
+  const from = `${fromYmd(latest).getFullYear() - 1}-01-01`;
+  const list: string[] = [];
+  for (let d = latest; d >= from; d = addWeeks(d, -1)) list.push(d);
+  return list;
+}
