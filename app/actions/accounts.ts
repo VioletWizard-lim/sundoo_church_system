@@ -88,13 +88,10 @@ export async function createAccount(input: {
   if (pwError) return { ok: false, error: pwError };
   if (role !== "admin" && !isStaffRole(role)) return { ok: false, error: "역할이 올바르지 않습니다." };
 
-  // 권한: 관리자 계정은 관리자만, 그 외에는 해당 부서에서 나보다 낮은 역할만
-  //   교역자 -> 서기/교사, 서기 -> 교사
-  if (role === "admin") {
-    if (!caller.isAdmin) return DENIED;
-  } else {
-    if (departmentId == null || !Number.isInteger(departmentId)) return { ok: false, error: "부서를 선택해 주세요." };
-    if (rankIn(caller, departmentId) <= ROLE_RANK[role]) return DENIED;
+  // 권한: 계정 생성(부여)은 관리자만
+  if (!caller.isAdmin) return DENIED;
+  if (role !== "admin" && (departmentId == null || !Number.isInteger(departmentId))) {
+    return { ok: false, error: "부서를 선택해 주세요." };
   }
 
   const admin = createAdminClient();
@@ -149,8 +146,9 @@ export async function resetPassword(targetUserId: string, newPassword: string): 
 export async function deleteAccount(targetUserId: string): Promise<Result> {
   const caller = await getCaller();
   if (!caller) return DENIED;
+  // 계정 삭제(회수)도 관리자만
+  if (!caller.isAdmin) return DENIED;
   if (targetUserId === caller.userId) return { ok: false, error: "본인 계정은 삭제할 수 없습니다." };
-  if (!(await canManageAccount(caller, targetUserId))) return DENIED;
 
   // auth.users 삭제 시 staff, department_staff 는 cascade 로 함께 삭제됨
   const { error } = await createAdminClient().auth.admin.deleteUser(targetUserId);

@@ -390,7 +390,7 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
           {canEdit(a) && (
             <>
               <button className="secondary" onClick={() => onReset(a)}>비밀번호 재설정</button>
-              <button className="danger" onClick={() => onDelete(a)}>삭제</button>
+              {isAdmin && <button className="danger" onClick={() => onDelete(a)}>삭제</button>}
             </>
           )}
         </td>
@@ -414,6 +414,8 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
         </>
       )}
 
+      {isAdmin ? (
+      <>
       <h3>새 계정 만들기</h3>
       <form onSubmit={onCreate} className="row-form">
         <input placeholder="아이디" value={form.loginId} title={LOGIN_ID_RULE} autoCapitalize="none"
@@ -424,13 +426,17 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
           value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole | "admin" })}>
           <option value="teacher">교사</option>
-          {myRank > ROLE_RANK.secretary && <option value="secretary">서기</option>}
-          {isAdmin && <option value="pastor">교역자</option>}
-          {isAdmin && <option value="admin">관리자 (전체 부서)</option>}
+          <option value="secretary">서기</option>
+          <option value="pastor">교역자</option>
+          <option value="admin">관리자 (전체 부서)</option>
         </select>
         <button type="submit" disabled={busy}>계정 만들기</button>
       </form>
       <p className="muted small">아이디 규칙: {LOGIN_ID_RULE}</p>
+      </>
+      ) : (
+        <p className="muted small">새 계정 만들기와 삭제는 관리자만 할 수 있습니다. 필요하면 관리자에게 요청해 주세요.</p>
+      )}
       {msg && <p className={msg.ok ? "success" : "error"}>{msg.text}</p>}
     </section>
   );
