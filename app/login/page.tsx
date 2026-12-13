@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { loginIdToEmail } from "@/lib/auth";
+import { IDLE_TIMEOUT_MINUTES, loginIdToEmail, markActivity } from "@/lib/auth";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -11,6 +11,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("reason") === "idle") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 주소의 안내 문구 표시
+      setNotice(`${IDLE_TIMEOUT_MINUTES}분 동안 사용하지 않아 자동으로 로그아웃되었습니다.`);
+    }
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -34,13 +42,14 @@ export default function LoginPage() {
       setError(loginErrorMessage(error));
       return;
     }
+    markActivity(); // 자동 로그아웃 타이머 시작
     router.replace("/attendance");
     router.refresh();
   }
 
   return (
     <main className="login">
-      <h1>선두 교회학교</h1>
+      <h1>선두교회 주일학교 출석 시스템</h1>
       <form onSubmit={onSubmit} className="card stack">
         <label>
           아이디
@@ -62,6 +71,7 @@ export default function LoginPage() {
             required
           />
         </label>
+        {notice && !error && <p className="notice">{notice}</p>}
         {error && <p className="error">{error}</p>}
         <button type="submit" disabled={busy}>
           {busy ? "로그인 중..." : "로그인"}

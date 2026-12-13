@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import BulkImport from "@/components/BulkImport";
 import { toYmd } from "@/lib/date";
 import type { ClassRow, Department, Student, StudentSummary } from "@/lib/types";
 
@@ -46,6 +47,8 @@ function StudentList({ department, canManage }: { department: Department; canMan
   const [showInactive, setShowInactive] = useState(false);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ id: number | null; form: FormState } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -117,9 +120,17 @@ function StudentList({ department, canManage }: { department: Department; canMan
           <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
           재적 아닌 학생도 보기
         </label>
-        {canManage && <button onClick={() => setEditing({ id: null, form: { ...EMPTY_FORM } })}>학생 추가</button>}
+        {canManage && <button onClick={() => { setImporting(false); setEditing({ id: null, form: { ...EMPTY_FORM } }); }}>학생 추가</button>}
+        {canManage && <button className="secondary" onClick={() => { setEditing(null); setNotice(null); setImporting(true); }}>일괄 등록</button>}
       </div>
       {error && <p className="error">{error}</p>}
+      {notice && <p className="success">{notice}</p>}
+
+      {importing && canManage && (
+        <BulkImport department={department} classes={classes} existing={rows}
+          onClose={() => setImporting(false)}
+          onDone={(n) => { setImporting(false); setNotice(`학생 ${n}명을 등록했습니다.`); load(); }} />
+      )}
 
       {editing && (
         <form onSubmit={save} className="card grid-form">

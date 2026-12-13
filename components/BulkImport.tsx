@@ -1,0 +1,190 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import {
+  FIELD_LABEL, MAX_ROWS, parseStudents, readCsvFile, templateCsv,
+  type ParseResult, type ParsedRow,
+} from "@/lib/bulkImport";
+import { toYmd } from "@/lib/date";
+import type { ClassRow, Department, StudentSummary } from "@/lib/types";
+
+type Status = "ok" | "warn" | "dup" | "error";
+interface Checked { row: ParsedRow; status: Status; notes: string[]; classId: number | null }
+
+const MAX_FILE_BYTES = 1024 * 1024; // 1MB
+
+export default function BulkImport({
+  department, classes, existing, onDone, onClose,
+}: {
+  department: Department;
+  classes: ClassRow[];
+  existing: StudentSummary[];
+  onDone: (count: number) => void;
+  onClose: () => void;
+}) {
+  const supabase = useMemo(() => createClient(), []);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [parsed, setParsed] = useState<ParseResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function downloadTemplate() {
+    const blob = new Blob([templateCsv()], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `학생_일괄등록_양식_${department.name}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    setParsed(null);
+    if (!/\.(csv|txt)$/i.test(file.name)) return setError("CSV 파일만 올릴 수 있습니다. 엑셀에서 'CSV'로 저장해 주세요.");
+    if (file.size > MAX_FILE_BYTES) return setError("파일이 너무 큽니다 (1MB 이하).");
+    setFileName(file.name);
+    const result = parseStudents(await readCsvFile(file));
+    if (result.rows.length === 0) return setError("파일에 학생 정보가 없습니다.");
+    if (!result.columns.includes("name")) return setError("'이름' 칸을 찾지 못했습니다. 양식 파일을 사용해 주세요.");
+    setParsed(result);
+  }
+
+  // 검사: 반 이름 확인, 이미 등록된 학생/파일 안 중복 확인
+  const checked: Checked[] = useMemo(() => {
+    if (!parsed) return [];
+    const key = (name: string, birth: string | null) => `${name}|${birth ?? ""}`;
+    const existingKeys = new Set(existing.map((s) => key(s.name, s.birth_date)));
+    const existingNames = new Set(existing.map((s) => s.name));
+    const seen = new Set<string>();
+    return parsed.rows.map((row) => {
+      const notes = [...row.errors, ...row.warnings];
+      if (row.errors.length) return { row, status: "error", notes, classId: null };
+
+      let classId: number | null = null;
+      if (row.class_name) {
+        const c = classes.find((x) => x.name.replace(/\s/g, "") === row.class_name!.replace(/\s/g, ""));
+        if (c) classId = c.id;
+        else notes.push(`'${row.class_name}' 반이 없어 반 미배정으로 등록`);
+      }
+
+      const k = key(row.name, row.birth_date);
+      if (existingKeys.has(k)) return { row, status: "dup", notes: ["이미 등록된 학생 (건너뜀)"], classId };
+      if (seen.has(k)) return { row, status: "dup", notes: ["파일 안에서 중복 (건너뜀)"], classId };
+      seen.add(k);
+      if (existingNames.has(row.name)) notes.push("같은 이름의 학생이 이미 있음 (생년월일 확인)");
+      return { row, status: notes.length ? "warn" : "ok", notes, classId };
+    });
+  }, [parsed, existing, classes]);
+
+  const toInsert = checked.filter((c) => c.status === "ok" || c.status === "warn");
+  const count = (s: Status) => checked.filter((c) => c.status === s).length;
+
+  async function submit() {
+    if (toInsert.length === 0) return;
+    if (!confirm(`${department.name}에 학생 ${toInsert.length}명을 등록할까요?`)) return;
+    setBusy(true);
+    setError(null);
+    const today = toYmd(new Date());
+    const payload = toInsert.map(({ row, classId }) => ({
+      department_id: department.id,
+      class_id: classId,
+      member_type: "member" as const,
+      name: row.name,
+      gender: row.gender,
+      birth_date: row.birth_date,
+      school: row.school,
+      phone: row.phone,
+      parent_phone: row.parent_phone,
+      address: row.address,
+      registered_at: today,
+    }));
+    // 한 번에 모두 저장 (중간에 실패하면 아무것도 저장되지 않음)
+    const { error } = await supabase.from("students").insert(payload);
+    setBusy(false);
+    if (error) return setError(`등록하지 못했습니다: ${error.message}`);
+    onDone(payload.length);
+  }
+
+  const label: Record<Status, string> = { ok: "등록", warn: "등록 (확인)", dup: "건너뜀", error: "오류" };
+
+  return (
+    <section className="card">
+      <h2>{department.name} 학생 일괄 등록</h2>
+      <ol className="steps">
+        <li>
+          <button type="button" className="secondary" onClick={downloadTemplate}>양식 파일(CSV) 내려받기</button>
+        </li>
+        <li>
+          엑셀이나 구글 시트로 열어 한 줄에 학생 한 명씩 작성합니다. 머리글(첫 줄)은 지우지 마세요.
+          <ul className="muted small">
+            <li>이름만 필수이고 나머지는 비워도 됩니다.</li>
+            <li>성별: 남/여 · 생년월일: 2015-03-02, 2015.3.2, 20150302 모두 가능</li>
+            <li>반: 이 부서에 만들어 둔 반 이름 ({classes.map((c) => c.name).join(", ") || "아직 없음"})</li>
+            <li>최대 {MAX_ROWS}명까지 한 번에 등록할 수 있습니다.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>CSV</strong> 형식으로 저장한 뒤 올립니다. (구글 시트: 파일 → 다운로드 → CSV)
+          <div className="row-form">
+            <input type="file" accept=".csv,.txt,text/csv" onChange={onFile} aria-label="CSV 파일 선택" />
+          </div>
+        </li>
+      </ol>
+
+      {error && <p className="error">{error}</p>}
+
+      {parsed && (
+        <>
+          <h3>{fileName} 확인</h3>
+          <p>
+            등록 <strong>{toInsert.length}명</strong>
+            {count("warn") > 0 && <> (확인 필요 {count("warn")})</>}
+            {count("dup") > 0 && <> · 건너뜀 {count("dup")}</>}
+            {count("error") > 0 && <> · <span className="error">오류 {count("error")}</span></>}
+            {parsed.tooMany && <span className="error"> · {MAX_ROWS}명을 넘는 줄은 제외됨</span>}
+          </p>
+          {!parsed.hasHeader && (
+            <p className="notice small">머리글이 없어 칸 순서를 {Object.values(FIELD_LABEL).slice(0, 7).join(", ")} 순으로 읽었습니다.</p>
+          )}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>줄</th><th>상태</th><th>이름</th><th>성별</th><th>생년월일</th><th>학교</th>
+                  <th>연락처</th><th>부모 연락처</th><th>주소</th><th>반</th><th>메모</th></tr>
+              </thead>
+              <tbody>
+                {checked.map(({ row, status, notes, classId }) => (
+                  <tr key={row.line} className={`import-${status}`}>
+                    <td className="num">{row.line}</td>
+                    <td>{label[status]}</td>
+                    <td>{row.name}</td>
+                    <td>{row.gender ?? ""}</td>
+                    <td>{row.birth_date ?? ""}</td>
+                    <td>{row.school ?? ""}</td>
+                    <td>{row.phone ?? ""}</td>
+                    <td>{row.parent_phone ?? ""}</td>
+                    <td>{row.address ?? ""}</td>
+                    <td>{classId ? classes.find((c) => c.id === classId)?.name : "미배정"}</td>
+                    <td className="small">{notes.join(" / ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <div className="actions" style={{ marginTop: "1rem" }}>
+        <button onClick={submit} disabled={busy || toInsert.length === 0}>
+          {busy ? "등록 중..." : `${toInsert.length}명 등록`}
+        </button>
+        <button className="secondary" onClick={onClose}>닫기</button>
+      </div>
+    </section>
+  );
+}

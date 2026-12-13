@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { LAST_ACTIVITY_KEY } from "@/lib/auth";
 
 const LINKS = [
   { href: "/attendance", label: "출석 체크" },
@@ -16,6 +17,7 @@ export default function Nav() {
   const router = useRouter();
 
   async function logout() {
+    localStorage.removeItem(LAST_ACTIVITY_KEY);
     await createClient().auth.signOut();
     router.replace("/login");
     router.refresh();
@@ -23,7 +25,7 @@ export default function Nav() {
 
   return (
     <nav className="nav">
-      <span className="brand">선두 교회학교</span>
+      <span className="brand">선두교회 주일학교 출석 시스템</span>
       {LINKS.map((l) => (
         <Link key={l.href} href={l.href} className={pathname.startsWith(l.href) ? "active" : ""}>
           {l.label}
