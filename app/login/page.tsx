@@ -49,7 +49,7 @@ export default function LoginPage() {
 
   return (
     <main className="login">
-      <h1>선두 교회학교</h1>
+      <h1>선두교회 주일학교 출석 시스템</h1>
       <form onSubmit={onSubmit} className="card stack">
         <label>
           아이디

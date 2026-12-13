@@ -25,7 +25,7 @@ export default function Nav() {
 
   return (
     <nav className="nav">
-      <span className="brand">선두 교회학교</span>
+      <span className="brand">선두교회 주일학교 출석 시스템</span>
       {LINKS.map((l) => (
         <Link key={l.href} href={l.href} className={pathname.startsWith(l.href) ? "active" : ""}>
           {l.label}
