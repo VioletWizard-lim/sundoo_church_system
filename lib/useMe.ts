@@ -9,6 +9,7 @@ export function useMe() {
   const [me, setMe] = useState<Staff | null>(null);
   const [memberships, setMemberships] = useState<DepartmentStaff[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
@@ -19,6 +20,8 @@ export function useMe() {
         supabase.from("staff").select("*").eq("user_id", user.id).maybeSingle(),
         supabase.from("department_staff").select("*").eq("user_id", user.id),
       ]);
+      const err = s.error ?? m.error;
+      if (err) setError(err.message);
       setMe((s.data as Staff) ?? null);
       setMemberships((m.data ?? []) as DepartmentStaff[]);
       setLoading(false);
@@ -35,5 +38,5 @@ export function useMe() {
   // 반/학생/계정 관리: 관리자, 교역자, 서기
   const canManage = (departmentId: number | undefined | null) => rankIn(departmentId) >= ROLE_RANK.secretary;
 
-  return { me, memberships, loading, canManage, rankIn, isAdmin: !!me?.is_admin };
+  return { me, memberships, loading, error, canManage, rankIn, isAdmin: !!me?.is_admin };
 }

@@ -11,11 +11,14 @@ import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentS
 
 export default function SettingsPage() {
   const deps = useDepartments();
-  const { me, memberships, isAdmin, canManage, rankIn, loading } = useMe();
+  const { me, memberships, isAdmin, canManage, rankIn, loading, error } = useMe();
 
   if (loading || deps.loading) return <p>불러오는 중...</p>;
+  if (error) {
+    return <p className="error">계정 정보를 불러오지 못했습니다: {error}</p>;
+  }
   if (!me) {
-    return <p className="notice">이 계정에는 아직 권한이 없습니다. 관리자에게 문의해 주세요.</p>;
+    return <p className="notice">이 계정에는 아직 권한이 없습니다. 관리자에게 문의해 주세요. (staff 테이블에 등록되지 않은 계정)</p>;
   }
 
   const myRoles = isAdmin

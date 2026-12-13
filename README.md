@@ -23,6 +23,7 @@
    - `supabase/migrations/001_initial_schema.sql`
    - `supabase/migrations/002_department_permissions.sql`
    - `supabase/migrations/003_pastor_role.sql`
+   - `supabase/migrations/004_table_grants.sql`
 2. Supabase > Authentication > Sign In / Providers 에서 **Allow new users to sign up 끄기**
 3. 첫 관리자 계정 만들기: `002_department_permissions.sql` 맨 아래 안내 참고
 4. `.env.example` 을 `.env.local` 로 복사하고 값 채우기
