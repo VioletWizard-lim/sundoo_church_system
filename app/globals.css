@@ -109,3 +109,12 @@ input.talent { width: 4.5rem; text-align: right; }
 .tabs .tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
   color: var(--muted); padding: .6rem 1rem; margin-bottom: -1px; }
 .tabs .tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+
+.summary { display: flex; flex-wrap: wrap; gap: .75rem 2rem; align-items: flex-end;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: .9rem 1.1rem; margin-bottom: 1rem; }
+.summary > div { display: flex; flex-direction: column; }
+.summary .label { color: var(--muted); font-size: .85rem; }
+.summary .value { font-size: 1.4rem; font-weight: 700; }
+.summary .summary-main .value { font-size: 2rem; color: var(--primary); }
+.summary small { font-size: .9rem; font-weight: 500; color: var(--muted); }
+.save-bar strong { margin-right: auto; }

@@ -4,26 +4,40 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import DepartmentSelect from "@/components/DepartmentSelect";
-import { lastSunday, shortDate } from "@/lib/date";
+import { addWeeks, lastSunday, recentSundays, sundayLabel } from "@/lib/date";
 import type { ClassRow, Department, Service, Student } from "@/lib/types";
 
 type Mark = { present: boolean; talent: string };
 
 export default function AttendancePage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
-  const [date, setDate] = useState(lastSunday());
+  // 날짜는 브라우저에서 정한다 (서버에서 미리 만든 화면의 날짜가 남지 않도록)
+  const [date, setDate] = useState<string | null>(null);
+  const [sundays, setSundays] = useState<string[]>([]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 오늘 날짜는 브라우저에서만 알 수 있음
+    setDate(lastSunday());
+    setSundays(recentSundays());
+  }, []);
 
   return (
     <>
       <div className="toolbar">
         <h1>출석 체크</h1>
         <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
-        <label className="inline">
-          날짜
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
+        {date && (
+          <span className="inline">
+            <button className="secondary" aria-label="이전 주일" disabled={date === sundays.at(-1)}
+              onClick={() => setDate(addWeeks(date, -1))}>◀</button>
+            <select value={date} onChange={(e) => setDate(e.target.value)} aria-label="주일 선택">
+              {sundays.map((d) => <option key={d} value={d}>{sundayLabel(d)}</option>)}
+            </select>
+            <button className="secondary" aria-label="다음 주일" disabled={date === sundays[0]}
+              onClick={() => setDate(addWeeks(date, 1))}>▶</button>
+          </span>
+        )}
       </div>
-      {loading ? <p>불러오는 중...</p> : selected && (
+      {loading || !date ? <p>불러오는 중...</p> : selected && (
         <AttendanceSheet key={`${selected.id}-${date}`} department={selected} date={date} />
       )}
     </>
@@ -149,18 +163,37 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
   ].filter((g) => g.list.length > 0 || g.key === "visitor");
 
   const presentCount = students.filter((s) => marks[s.id]?.present).length;
+  const memberPresent = members.filter((s) => marks[s.id]?.present).length;
+  const visitorPresent = presentCount - memberPresent;
+  const rate = members.length ? Math.round((memberPresent / members.length) * 100) : 0;
 
   return (
     <>
       <div className="toolbar">
-        <strong>{shortDate(date)}</strong>
+        <strong>{sundayLabel(date)}</strong>
         <label className="inline">
           <input type="checkbox" checked={notHeld}
             onChange={(e) => { setNotHeld(e.target.checked); setStatus("dirty"); }} />
           이 날은 모임 없음 (출석률 계산에서 제외)
         </label>
-        {!notHeld && <span>출석 {presentCount}명 / 재적 {members.length}명</span>}
       </div>
+
+      {!notHeld && (
+        <div className="summary">
+          <div className="summary-main">
+            <span className="label">전체 출석</span>
+            <span className="value">{presentCount}<small>명</small></span>
+          </div>
+          <div>
+            <span className="label">재적 출석</span>
+            <span className="value">{memberPresent}<small> / {members.length}명 ({rate}%)</small></span>
+          </div>
+          <div>
+            <span className="label">새친구/방문자</span>
+            <span className="value">{visitorPresent}<small>명</small></span>
+          </div>
+        </div>
+      )}
 
       {error && <p className="error">{error}</p>}
 
@@ -200,6 +233,7 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
       ))}
 
       <div className="save-bar">
+        {!notHeld && <strong>전체 출석 {presentCount}명</strong>}
         <span className="muted">
           {status === "saved" ? "저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "저장하지 않은 변경사항이 있습니다" : ""}
         </span>

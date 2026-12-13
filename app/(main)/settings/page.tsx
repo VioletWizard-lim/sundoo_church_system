@@ -9,8 +9,8 @@ import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accou
 import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
-/** 탭: 계정 관리 / 부서 관리(관리자) / 부서별 탭(관리 가능한 부서마다 하나) */
-type TabKey = "accounts" | "departments" | `dept-${number}`;
+/** 탭: 계정 관리 / 부서 관리(관리자) / 각 부서 관리(목록에서 부서 선택) */
+type TabKey = "accounts" | "departments" | "department";
 
 export default function SettingsPage() {
   const deps = useDepartments();
@@ -36,12 +36,12 @@ export default function SettingsPage() {
   const tabs: { key: TabKey; label: string }[] = [
     { key: "accounts", label: "계정 관리" },
     ...(isAdmin ? [{ key: "departments" as const, label: "부서 관리" }] : []),
-    ...managed.map((d) => ({ key: `dept-${d.id}` as const, label: d.name })),
+    ...(managed.length > 0 ? [{ key: "department" as const, label: "각 부서 관리" }] : []),
   ];
   const current = tabs.find((t) => t.key === tab)?.key ?? "accounts";
-  const currentDept = managed.find((d) => current === `dept-${d.id}`);
-  // 계정 관리 탭의 부서 선택: 관리 가능한 부서 중에서
-  const accountDept = managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
+  // 부서 선택: 관리 가능한 부서 중에서 (계정 관리, 각 부서 관리 탭이 같은 선택을 공유)
+  const managedDept = managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
+  const accountDept = managedDept;
 
   return (
     <>
@@ -74,7 +74,14 @@ export default function SettingsPage() {
         <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />
       )}
 
-      {currentDept && <ClassesManager key={`c${currentDept.id}`} department={currentDept} />}
+      {current === "department" && managedDept && (
+        <>
+          <div className="toolbar">
+            <DepartmentSelect departments={managed} selected={managedDept} onChange={deps.setSelectedId} />
+          </div>
+          <ClassesManager key={`c${managedDept.id}`} department={managedDept} />
+        </>
+      )}
     </>
   );
 }
@@ -241,6 +248,8 @@ function ClassesManager({ department }: { department: Department }) {
   const [name, setName] = useState("");
   const [teacher, setTeacher] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // 수정 중인 반 (한 번에 하나)
+  const [editing, setEditing] = useState<{ id: number; name: string; teacher: string } | null>(null);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("classes").select("*")
@@ -270,6 +279,21 @@ function ClassesManager({ department }: { department: Department }) {
     setName(""); setTeacher("");
   }
 
+  async function saveEdit() {
+    if (!editing) return;
+    const name = editing.name.trim();
+    if (!name) return setError("반 이름을 입력해 주세요.");
+    const { error } = await supabase.from("classes")
+      .update({ name, teacher_name: editing.teacher.trim() || null }).eq("id", editing.id);
+    if (error) {
+      setError(error.message.includes("duplicate") ? "같은 이름의 반이 이미 있습니다." : error.message);
+      return;
+    }
+    setError(null);
+    setEditing(null);
+    load();
+  }
+
   function remove(c: ClassRow) {
     if (!confirm(`'${c.name}'을(를) 삭제할까요?\n이 반 학생들은 삭제되지 않고 '반 미배정'으로 바뀝니다.`)) return;
     run(supabase.from("classes").delete().eq("id", c.id));
@@ -288,17 +312,34 @@ function ClassesManager({ department }: { department: Department }) {
                   <MoveButtons index={i} count={classes.length}
                     onMove={async (dir) => { setError(await moveItem(supabase, "classes", classes, i, dir)); load(); }} />
                 </td>
-                <td>
-                  <input defaultValue={c.name} aria-label="반 이름"
-                    onBlur={(e) => e.target.value.trim() && e.target.value !== c.name &&
-                      run(supabase.from("classes").update({ name: e.target.value.trim() }).eq("id", c.id))} />
-                </td>
-                <td>
-                  <input defaultValue={c.teacher_name ?? ""} aria-label="담당 선생님"
-                    onBlur={(e) => e.target.value !== (c.teacher_name ?? "") &&
-                      run(supabase.from("classes").update({ teacher_name: e.target.value.trim() || null }).eq("id", c.id))} />
-                </td>
-                <td><button className="danger" onClick={() => remove(c)}>삭제</button></td>
+                {editing?.id === c.id ? (
+                  <>
+                    <td>
+                      <input value={editing.name} aria-label="반 이름" autoFocus
+                        onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                        onKeyDown={(e) => e.key === "Enter" && saveEdit()} />
+                    </td>
+                    <td>
+                      <input value={editing.teacher} aria-label="담당 선생님" placeholder="(없음)"
+                        onChange={(e) => setEditing({ ...editing, teacher: e.target.value })}
+                        onKeyDown={(e) => e.key === "Enter" && saveEdit()} />
+                    </td>
+                    <td className="actions">
+                      <button onClick={saveEdit}>저장</button>
+                      <button className="secondary" onClick={() => { setEditing(null); setError(null); }}>취소</button>
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td>{c.name}</td>
+                    <td>{c.teacher_name ?? <span className="muted">-</span>}</td>
+                    <td className="actions">
+                      <button className="secondary"
+                        onClick={() => setEditing({ id: c.id, name: c.name, teacher: c.teacher_name ?? "" })}>수정</button>
+                      <button className="danger" onClick={() => remove(c)}>삭제</button>
+                    </td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
