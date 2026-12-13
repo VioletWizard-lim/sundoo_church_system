@@ -14,15 +14,24 @@ export default function LoginPage() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
-    const { error } = await createClient().auth.signInWithPassword({
-      email: loginIdToEmail(loginId),
-      password,
-    });
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      setError("서버 설정 오류: Supabase 환경변수가 없습니다. Vercel 환경변수를 확인한 뒤 다시 배포(Redeploy)해 주세요.");
+      return;
+    }
+    setBusy(true);
+    let error: { message: string; code?: string } | null = null;
+    try {
+      ({ error } = await createClient().auth.signInWithPassword({
+        email: loginIdToEmail(loginId),
+        password,
+      }));
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : String(e) };
+    }
     setBusy(false);
     if (error) {
-      setError("아이디 또는 비밀번호가 올바르지 않습니다.");
+      setError(loginErrorMessage(error));
       return;
     }
     router.replace("/attendance");
@@ -60,4 +69,25 @@ export default function LoginPage() {
       </form>
     </main>
   );
+}
+
+/** 원인별 안내. 아이디 존재 여부는 드러내지 않는다. */
+function loginErrorMessage(error: { message: string; code?: string }): string {
+  const msg = error.message.toLowerCase();
+  if (error.code === "invalid_credentials" || msg.includes("invalid login credentials")) {
+    return "아이디 또는 비밀번호가 올바르지 않습니다.";
+  }
+  if (error.code === "email_not_confirmed" || msg.includes("not confirmed")) {
+    return "아직 승인되지 않은 계정입니다. 관리자에게 문의해 주세요. (Supabase에서 사용자 확인 필요)";
+  }
+  if (msg.includes("api key") || msg.includes("apikey") || msg.includes("jwt")) {
+    return "서버 설정 오류: Supabase 키가 올바르지 않습니다. Vercel 환경변수를 확인해 주세요.";
+  }
+  if (msg.includes("fetch") || msg.includes("network")) {
+    return "서버에 연결할 수 없습니다. Supabase 주소(URL) 설정을 확인해 주세요.";
+  }
+  if (error.code === "over_request_rate_limit" || msg.includes("rate limit")) {
+    return "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+  }
+  return `로그인 중 오류가 발생했습니다: ${error.message}`;
 }
