@@ -123,3 +123,9 @@ input.talent { width: 4.5rem; text-align: right; }
   background: #fff; border: 2px solid var(--danger); border-radius: 10px; padding: 1rem;
   box-shadow: 0 8px 24px rgba(0,0,0,.15); }
 .idle-warning p { margin: 0 0 .75rem; }
+
+.steps { padding-left: 1.25rem; display: flex; flex-direction: column; gap: .75rem; }
+.steps ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+tr.import-error td { background: #fdecec; }
+tr.import-dup td { color: var(--muted); }
+tr.import-warn td { background: #fff8e1; }
