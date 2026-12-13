@@ -52,6 +52,37 @@ export default function SettingsPage() {
   );
 }
 
+/* ---------------- 순서 바꾸기 ---------------- */
+
+/** index 번째 항목을 한 칸 위(-1)/아래(+1)로 옮기고 sort_order 를 0,1,2... 로 다시 매긴다 */
+async function moveItem(
+  supabase: ReturnType<typeof createClient>,
+  table: "departments" | "classes",
+  items: { id: number; sort_order: number }[],
+  index: number,
+  dir: -1 | 1,
+): Promise<string | null> {
+  const target = index + dir;
+  if (target < 0 || target >= items.length) return null;
+  const next = [...items];
+  [next[index], next[target]] = [next[target], next[index]];
+  const results = await Promise.all(
+    next.map((item, i) =>
+      item.sort_order === i ? null : supabase.from(table).update({ sort_order: i }).eq("id", item.id),
+    ),
+  );
+  return results.find((r) => r?.error)?.error?.message ?? null;
+}
+
+function MoveButtons({ index, count, onMove }: { index: number; count: number; onMove: (dir: -1 | 1) => void }) {
+  return (
+    <span className="move">
+      <button className="secondary" disabled={index === 0} onClick={() => onMove(-1)} aria-label="위로">▲</button>
+      <button className="secondary" disabled={index === count - 1} onClick={() => onMove(1)} aria-label="아래로">▼</button>
+    </span>
+  );
+}
+
 /* ---------------- 내 계정 ---------------- */
 
 function MyAccount({ me, roles }: { me: Staff; roles: string }) {
@@ -137,11 +168,15 @@ function DepartmentsAdmin({ departments, onChange }: { departments: Department[]
       <h2>부서 관리 <span className="muted">(관리자)</span></h2>
       <table>
         <thead>
-          <tr><th>부서 이름</th><th>달란트 사용</th><th>출석 시 기본 달란트</th><th></th></tr>
+          <tr><th>순서</th><th>부서 이름</th><th>달란트 사용</th><th>출석 시 기본 달란트</th><th></th></tr>
         </thead>
         <tbody>
-          {departments.map((d) => (
+          {departments.map((d, i) => (
             <tr key={d.id}>
+              <td>
+                <MoveButtons index={i} count={departments.length}
+                  onMove={async (dir) => { setError(await moveItem(supabase, "departments", departments, i, dir)); onChange(); }} />
+              </td>
               <td>
                 <input defaultValue={d.name} aria-label="부서 이름"
                   onBlur={(e) => e.target.value.trim() && e.target.value !== d.name &&
@@ -218,10 +253,14 @@ function ClassesManager({ department }: { department: Department }) {
       <h2>{department.name} 반 관리</h2>
       {classes.length === 0 ? <p className="muted">아직 반이 없습니다.</p> : (
         <table>
-          <thead><tr><th>반 이름</th><th>담당 선생님</th><th></th></tr></thead>
+          <thead><tr><th>순서</th><th>반 이름</th><th>담당 선생님</th><th></th></tr></thead>
           <tbody>
-            {classes.map((c) => (
+            {classes.map((c, i) => (
               <tr key={c.id}>
+                <td>
+                  <MoveButtons index={i} count={classes.length}
+                    onMove={async (dir) => { setError(await moveItem(supabase, "classes", classes, i, dir)); load(); }} />
+                </td>
                 <td>
                   <input defaultValue={c.name} aria-label="반 이름"
                     onBlur={(e) => e.target.value.trim() && e.target.value !== c.name &&

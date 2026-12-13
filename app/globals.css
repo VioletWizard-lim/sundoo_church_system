@@ -101,3 +101,6 @@ input.talent { width: 4.5rem; text-align: right; }
 .login { max-width: 360px; margin: 12vh auto; padding: 0 1rem; text-align: center; }
 .login form { text-align: left; }
 .login h1 { margin-bottom: 1.25rem; }
+
+.move { display: inline-flex; gap: .25rem; }
+.move button { padding: .2rem .45rem; font-size: .75rem; line-height: 1; }
