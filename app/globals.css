@@ -118,3 +118,8 @@ input.talent { width: 4.5rem; text-align: right; }
 .summary .summary-main .value { font-size: 2rem; color: var(--primary); }
 .summary small { font-size: .9rem; font-weight: 500; color: var(--muted); }
 .save-bar strong { margin-right: auto; }
+
+.idle-warning { position: fixed; inset: auto 1rem 5rem auto; z-index: 50; max-width: 360px;
+  background: #fff; border: 2px solid var(--danger); border-radius: 10px; padding: 1rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.idle-warning p { margin: 0 0 .75rem; }

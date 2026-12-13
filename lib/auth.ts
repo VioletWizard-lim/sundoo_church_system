@@ -19,3 +19,18 @@ export function validatePassword(pw: string): string | null {
   if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return "비밀번호에 영문과 숫자를 모두 포함해 주세요.";
   return null;
 }
+
+/** 이 시간 동안 아무 조작이 없으면 자동 로그아웃 (분) */
+export const IDLE_TIMEOUT_MINUTES = 30;
+/** 로그아웃 전 경고를 띄우는 시간 (초) */
+export const IDLE_WARNING_SECONDS = 60;
+/** 마지막 활동 시각 저장 키 (여러 탭이 공유) */
+export const LAST_ACTIVITY_KEY = "lastActivityAt";
+
+export function markActivity() {
+  try {
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+  } catch {
+    // 저장소를 쓸 수 없는 환경이면 무시
+  }
+}
