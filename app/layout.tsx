@@ -13,7 +13,14 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        {children}
+        <footer className="app-footer">
+          선두교회 주일학교 출석 시스템 · 제작: 임재성 · v{process.env.NEXT_PUBLIC_APP_VERSION}
+          {process.env.NEXT_PUBLIC_APP_COMMIT && <> ({process.env.NEXT_PUBLIC_APP_COMMIT})</>}
+          {" "}· {process.env.NEXT_PUBLIC_APP_BUILD_DATE} 배포
+        </footer>
+      </body>
     </html>
   );
 }
