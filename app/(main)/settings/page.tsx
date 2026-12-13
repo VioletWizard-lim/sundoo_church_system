@@ -9,8 +9,8 @@ import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accou
 import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
-/** 탭: 계정 관리 / 부서 관리(관리자) / 부서별 탭(관리 가능한 부서마다 하나) */
-type TabKey = "accounts" | "departments" | `dept-${number}`;
+/** 탭: 계정 관리 / 부서 관리(관리자) / 각 부서 관리(목록에서 부서 선택) */
+type TabKey = "accounts" | "departments" | "department";
 
 export default function SettingsPage() {
   const deps = useDepartments();
@@ -36,12 +36,12 @@ export default function SettingsPage() {
   const tabs: { key: TabKey; label: string }[] = [
     { key: "accounts", label: "계정 관리" },
     ...(isAdmin ? [{ key: "departments" as const, label: "부서 관리" }] : []),
-    ...managed.map((d) => ({ key: `dept-${d.id}` as const, label: d.name })),
+    ...(managed.length > 0 ? [{ key: "department" as const, label: "각 부서 관리" }] : []),
   ];
   const current = tabs.find((t) => t.key === tab)?.key ?? "accounts";
-  const currentDept = managed.find((d) => current === `dept-${d.id}`);
-  // 계정 관리 탭의 부서 선택: 관리 가능한 부서 중에서
-  const accountDept = managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
+  // 부서 선택: 관리 가능한 부서 중에서 (계정 관리, 각 부서 관리 탭이 같은 선택을 공유)
+  const managedDept = managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
+  const accountDept = managedDept;
 
   return (
     <>
@@ -74,7 +74,14 @@ export default function SettingsPage() {
         <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />
       )}
 
-      {currentDept && <ClassesManager key={`c${currentDept.id}`} department={currentDept} />}
+      {current === "department" && managedDept && (
+        <>
+          <div className="toolbar">
+            <DepartmentSelect departments={managed} selected={managedDept} onChange={deps.setSelectedId} />
+          </div>
+          <ClassesManager key={`c${managedDept.id}`} department={managedDept} />
+        </>
+      )}
     </>
   );
 }
