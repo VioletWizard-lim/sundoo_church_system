@@ -1,0 +1,366 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { useDepartments } from "@/lib/useDepartments";
+import { useMe } from "@/lib/useMe";
+import DepartmentSelect from "@/components/DepartmentSelect";
+import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accounts";
+import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
+import { ROLE_LABEL, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
+
+export default function SettingsPage() {
+  const deps = useDepartments();
+  const { me, memberships, isAdmin, canManage, loading } = useMe();
+
+  if (loading || deps.loading) return <p>불러오는 중...</p>;
+  if (!me) {
+    return <p className="notice">이 계정에는 아직 권한이 없습니다. 관리자에게 문의해 주세요.</p>;
+  }
+
+  const myRoles = isAdmin
+    ? "관리자"
+    : memberships
+        .map((m) => `${deps.departments.find((d) => d.id === m.department_id)?.name ?? ""} ${ROLE_LABEL[m.role]}`)
+        .join(", ");
+
+  return (
+    <>
+      <h1>설정</h1>
+      <MyAccount me={me} roles={myRoles} />
+      {isAdmin && <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />}
+      {deps.departments.length > 0 && (
+        <>
+          <div className="toolbar">
+            <DepartmentSelect departments={deps.departments} selected={deps.selected} onChange={deps.setSelectedId} />
+          </div>
+          {deps.selected && canManage(deps.selected.id) ? (
+            <>
+              <ClassesManager key={`c${deps.selected.id}`} department={deps.selected} />
+              <AccountsManager key={`a${deps.selected.id}`} department={deps.selected} me={me} isAdmin={isAdmin} />
+            </>
+          ) : (
+            <p className="muted">반과 계정 관리는 부서 서기와 관리자만 할 수 있습니다.</p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/* ---------------- 내 계정 ---------------- */
+
+function MyAccount({ me, roles }: { me: Staff; roles: string }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (next !== confirm) return setMsg({ ok: false, text: "새 비밀번호가 서로 다릅니다." });
+    const err = validatePassword(next);
+    if (err) return setMsg({ ok: false, text: err });
+    setBusy(true);
+    // 현재 비밀번호 확인
+    const check = await createClient().auth.signInWithPassword({
+      email: loginIdToEmail(me.login_id),
+      password: current,
+    });
+    if (check.error) {
+      setBusy(false);
+      return setMsg({ ok: false, text: "현재 비밀번호가 올바르지 않습니다." });
+    }
+    const res = await resetPassword(me.user_id, next);
+    setBusy(false);
+    if (!res.ok) return setMsg({ ok: false, text: res.error });
+    setCurrent(""); setNext(""); setConfirm("");
+    setMsg({ ok: true, text: "비밀번호를 변경했습니다." });
+  }
+
+  return (
+    <section className="card">
+      <h2>내 계정</h2>
+      <p>
+        {me.name} (아이디: <code>{me.login_id}</code>) · {roles || "담당 부서 없음"}
+      </p>
+      <form onSubmit={onSubmit} className="row-form">
+        <input type="password" placeholder="현재 비밀번호" value={current} autoComplete="current-password"
+          onChange={(e) => setCurrent(e.target.value)} required />
+        <input type="password" placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={next}
+          autoComplete="new-password" onChange={(e) => setNext(e.target.value)} required />
+        <input type="password" placeholder="새 비밀번호 확인" value={confirm} autoComplete="new-password"
+          onChange={(e) => setConfirm(e.target.value)} required />
+        <button type="submit" disabled={busy}>비밀번호 변경</button>
+      </form>
+      {msg && <p className={msg.ok ? "success" : "error"}>{msg.text}</p>}
+    </section>
+  );
+}
+
+/* ---------------- 부서 (관리자) ---------------- */
+
+function DepartmentsAdmin({ departments, onChange }: { departments: Department[]; onChange: () => void }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(p: PromiseLike<{ error: { message: string } | null }>) {
+    const { error } = await p;
+    setError(error ? error.message : null);
+    onChange();
+  }
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    await run(supabase.from("departments").insert({ name: name.trim(), sort_order: departments.length }));
+    setName("");
+  }
+
+  function remove(d: Department) {
+    const typed = prompt(
+      `'${d.name}' 부서를 삭제하면 이 부서의 반, 학생, 출석, 달란트 기록이 모두 삭제되고 되돌릴 수 없습니다.\n삭제하려면 부서 이름을 그대로 입력하세요.`,
+    );
+    if (typed !== d.name) return;
+    run(supabase.from("departments").delete().eq("id", d.id));
+  }
+
+  return (
+    <section className="card">
+      <h2>부서 관리 <span className="muted">(관리자)</span></h2>
+      <table>
+        <thead>
+          <tr><th>부서 이름</th><th>달란트 사용</th><th>출석 시 기본 달란트</th><th></th></tr>
+        </thead>
+        <tbody>
+          {departments.map((d) => (
+            <tr key={d.id}>
+              <td>
+                <input defaultValue={d.name} aria-label="부서 이름"
+                  onBlur={(e) => e.target.value.trim() && e.target.value !== d.name &&
+                    run(supabase.from("departments").update({ name: e.target.value.trim() }).eq("id", d.id))} />
+              </td>
+              <td>
+                <input type="checkbox" checked={d.uses_talent} aria-label="달란트 사용"
+                  onChange={(e) => run(supabase.from("departments").update({ uses_talent: e.target.checked }).eq("id", d.id))} />
+              </td>
+              <td>
+                <input type="number" min={0} className="talent" defaultValue={d.default_talent}
+                  disabled={!d.uses_talent} aria-label="기본 달란트"
+                  onBlur={(e) => Number(e.target.value) !== d.default_talent &&
+                    run(supabase.from("departments").update({ default_talent: Math.max(0, Number(e.target.value) || 0) }).eq("id", d.id))} />
+              </td>
+              <td><button className="danger" onClick={() => remove(d)}>삭제</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <form onSubmit={add} className="row-form">
+        <input placeholder="새 부서 이름 (예: 유치부)" value={name} onChange={(e) => setName(e.target.value)} />
+        <button type="submit">부서 추가</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+/* ---------------- 반 (서기/관리자) ---------------- */
+
+function ClassesManager({ department }: { department: Department }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [name, setName] = useState("");
+  const [teacher, setTeacher] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from("classes").select("*")
+      .eq("department_id", department.id).order("sort_order").order("id");
+    if (error) setError(error.message);
+    setClasses((data ?? []) as ClassRow[]);
+  }, [supabase, department.id]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 최초 데이터 로드
+    load();
+  }, [load]);
+
+  async function run(p: PromiseLike<{ error: { message: string } | null }>) {
+    const { error } = await p;
+    setError(error ? (error.message.includes("duplicate") ? "같은 이름의 반이 이미 있습니다." : error.message) : null);
+    load();
+  }
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    await run(supabase.from("classes").insert({
+      department_id: department.id, name: name.trim(),
+      teacher_name: teacher.trim() || null, sort_order: classes.length,
+    }));
+    setName(""); setTeacher("");
+  }
+
+  function remove(c: ClassRow) {
+    if (!confirm(`'${c.name}'을(를) 삭제할까요?\n이 반 학생들은 삭제되지 않고 '반 미배정'으로 바뀝니다.`)) return;
+    run(supabase.from("classes").delete().eq("id", c.id));
+  }
+
+  return (
+    <section className="card">
+      <h2>{department.name} 반 관리</h2>
+      {classes.length === 0 ? <p className="muted">아직 반이 없습니다.</p> : (
+        <table>
+          <thead><tr><th>반 이름</th><th>담당 선생님</th><th></th></tr></thead>
+          <tbody>
+            {classes.map((c) => (
+              <tr key={c.id}>
+                <td>
+                  <input defaultValue={c.name} aria-label="반 이름"
+                    onBlur={(e) => e.target.value.trim() && e.target.value !== c.name &&
+                      run(supabase.from("classes").update({ name: e.target.value.trim() }).eq("id", c.id))} />
+                </td>
+                <td>
+                  <input defaultValue={c.teacher_name ?? ""} aria-label="담당 선생님"
+                    onBlur={(e) => e.target.value !== (c.teacher_name ?? "") &&
+                      run(supabase.from("classes").update({ teacher_name: e.target.value.trim() || null }).eq("id", c.id))} />
+                </td>
+                <td><button className="danger" onClick={() => remove(c)}>삭제</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form onSubmit={add} className="row-form">
+        <input placeholder="반 이름 (예: 1반)" value={name} onChange={(e) => setName(e.target.value)} />
+        <input placeholder="담당 선생님 (선택)" value={teacher} onChange={(e) => setTeacher(e.target.value)} />
+        <button type="submit">반 추가</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+/* ---------------- 계정 (서기/관리자) ---------------- */
+
+type Account = Staff & { role: StaffRole };
+
+function AccountsManager({ department, me, isAdmin }: { department: Department; me: Staff; isAdmin: boolean }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [admins, setAdmins] = useState<Staff[]>([]);
+  const [form, setForm] = useState({ loginId: "", name: "", password: "", role: "teacher" as StaffRole | "admin" });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data: links } = await supabase.from("department_staff").select("*").eq("department_id", department.id);
+    const list = (links ?? []) as DepartmentStaff[];
+    const ids = list.map((l) => l.user_id);
+    const { data: staff } = ids.length
+      ? await supabase.from("staff").select("*").in("user_id", ids)
+      : { data: [] };
+    const byId = new Map(((staff ?? []) as Staff[]).map((s) => [s.user_id, s]));
+    setAccounts(
+      list.filter((l) => byId.has(l.user_id))
+        .map((l) => ({ ...byId.get(l.user_id)!, role: l.role }))
+        .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "secretary" ? -1 : 1)),
+    );
+    if (isAdmin) {
+      const { data } = await supabase.from("staff").select("*").eq("is_admin", true).order("name");
+      setAdmins((data ?? []) as Staff[]);
+    }
+  }, [supabase, department.id, isAdmin]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 최초 데이터 로드
+    load();
+  }, [load]);
+
+  async function onCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    const res = await createAccount({ ...form, departmentId: form.role === "admin" ? null : department.id });
+    setBusy(false);
+    if (!res.ok) return setMsg({ ok: false, text: res.error });
+    setMsg({ ok: true, text: `계정을 만들었습니다. 아이디 '${form.loginId.trim().toLowerCase()}'와 비밀번호를 본인에게 직접 전달하고, 첫 로그인 후 비밀번호를 바꾸도록 안내해 주세요.` });
+    setForm({ loginId: "", name: "", password: "", role: "teacher" });
+    load();
+  }
+
+  async function onReset(a: Staff) {
+    const pw = prompt(`${a.name}(${a.login_id})의 새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`);
+    if (!pw) return;
+    const res = await resetPassword(a.user_id, pw);
+    setMsg(res.ok ? { ok: true, text: `${a.name}의 비밀번호를 바꿨습니다.` } : { ok: false, text: res.error });
+  }
+
+  async function onDelete(a: Staff) {
+    if (!confirm(`${a.name}(${a.login_id}) 계정을 삭제할까요? 이 사람은 더 이상 로그인할 수 없습니다.`)) return;
+    const res = await deleteAccount(a.user_id);
+    setMsg(res.ok ? { ok: true, text: "계정을 삭제했습니다." } : { ok: false, text: res.error });
+    load();
+  }
+
+  // 서기는 교사 계정만, 관리자는 모든 계정 관리 가능 (최종 판단은 서버가 함)
+  const canEdit = (a: Account | Staff) =>
+    a.user_id !== me.user_id && (isAdmin || ("role" in a && a.role === "teacher" && !a.is_admin));
+
+  const rows = (list: (Account | Staff)[], label: (a: Account | Staff) => string) =>
+    list.map((a) => (
+      <tr key={a.user_id}>
+        <td>{a.name}</td>
+        <td><code>{a.login_id}</code></td>
+        <td>{label(a)}</td>
+        <td className="actions">
+          {canEdit(a) && (
+            <>
+              <button className="secondary" onClick={() => onReset(a)}>비밀번호 재설정</button>
+              <button className="danger" onClick={() => onDelete(a)}>삭제</button>
+            </>
+          )}
+        </td>
+      </tr>
+    ));
+
+  return (
+    <section className="card">
+      <h2>{department.name} 계정 관리</h2>
+      <table>
+        <thead><tr><th>이름</th><th>아이디</th><th>역할</th><th></th></tr></thead>
+        <tbody>
+          {rows(accounts, (a) => ROLE_LABEL[(a as Account).role])}
+          {accounts.length === 0 && <tr><td colSpan={4} className="muted">이 부서에 등록된 계정이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      {isAdmin && admins.length > 0 && (
+        <>
+          <h3>관리자 계정 (전체 부서)</h3>
+          <table><tbody>{rows(admins, () => "관리자")}</tbody></table>
+        </>
+      )}
+
+      <h3>새 계정 만들기</h3>
+      <form onSubmit={onCreate} className="row-form">
+        <input placeholder="아이디" value={form.loginId} title={LOGIN_ID_RULE} autoCapitalize="none"
+          onChange={(e) => setForm({ ...form, loginId: e.target.value })} required />
+        <input placeholder="이름" value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+        <input type="password" placeholder={`초기 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} autoComplete="new-password"
+          value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+        <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole | "admin" })}>
+          <option value="teacher">교사</option>
+          {isAdmin && <option value="secretary">서기</option>}
+          {isAdmin && <option value="admin">관리자 (전체 부서)</option>}
+        </select>
+        <button type="submit" disabled={busy}>계정 만들기</button>
+      </form>
+      <p className="muted small">아이디 규칙: {LOGIN_ID_RULE}</p>
+      {msg && <p className={msg.ok ? "success" : "error"}>{msg.text}</p>}
+    </section>
+  );
+}

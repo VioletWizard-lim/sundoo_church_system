@@ -1,0 +1,117 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { useDepartments } from "@/lib/useDepartments";
+import DepartmentSelect from "@/components/DepartmentSelect";
+import type { Department } from "@/lib/types";
+
+interface RosterRow { class_id: number; class_name: string; teacher_name: string | null; enrolled_count: number }
+interface CountRow { date: string; class_id: number | null; class_name: string; present_count: number }
+
+export default function StatsPage() {
+  const { departments, selected, setSelectedId, loading } = useDepartments();
+  const [year, setYear] = useState(new Date().getFullYear());
+
+  return (
+    <>
+      <div className="toolbar">
+        <h1>출석 인원</h1>
+        <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
+        <label className="inline">
+          연도
+          <input type="number" className="talent" value={year} onChange={(e) => setYear(Number(e.target.value))} />
+        </label>
+      </div>
+      {loading ? <p>불러오는 중...</p> : selected && (
+        <HeadcountTable key={`${selected.id}-${year}`} department={selected} year={year} />
+      )}
+    </>
+  );
+}
+
+function HeadcountTable({ department, year }: { department: Department; year: number }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [roster, setRoster] = useState<RosterRow[]>([]);
+  const [dates, setDates] = useState<string[]>([]);
+  const [counts, setCounts] = useState<CountRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const from = `${year}-01-01`, to = `${year}-12-31`;
+    const [r, sv, c] = await Promise.all([
+      supabase.from("class_roster").select("*").eq("department_id", department.id)
+        .order("sort_order").order("class_id"),
+      supabase.from("services").select("date").eq("department_id", department.id).eq("is_held", true)
+        .gte("date", from).lte("date", to).order("date"),
+      supabase.from("class_attendance").select("*").eq("department_id", department.id)
+        .gte("date", from).lte("date", to),
+    ]);
+    const err = r.error ?? sv.error ?? c.error;
+    if (err) setError(err.message);
+    setRoster((r.data ?? []) as RosterRow[]);
+    setDates((sv.data ?? []).map((d) => d.date as string));
+    setCounts((c.data ?? []) as CountRow[]);
+  }, [supabase, department.id, year]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 최초 데이터 로드
+    load();
+  }, [load]);
+
+  const count = (date: string, classId: number | null, name?: string) =>
+    counts.find((c) => c.date === date && c.class_id === classId && (name == null || c.class_name === name))
+      ?.present_count ?? 0;
+  const total = (date: string) => counts.filter((c) => c.date === date).reduce((a, c) => a + c.present_count, 0);
+  const enrolledTotal = roster.reduce((a, r) => a + r.enrolled_count, 0);
+
+  // 월별 묶음 (표 머리글)
+  const months: { month: number; span: number }[] = [];
+  for (const d of dates) {
+    const m = Number(d.slice(5, 7));
+    if (months.at(-1)?.month === m) months.at(-1)!.span++;
+    else months.push({ month: m, span: 1 });
+  }
+  const hasUnassigned = counts.some((c) => c.class_id === null && c.class_name === "반 미배정");
+
+  if (error) return <p className="error">{error}</p>;
+  if (dates.length === 0) return <p className="muted">{year}년에 저장된 출석 기록이 없습니다.</p>;
+
+  return (
+    <div className="table-wrap">
+      <table className="headcount">
+        <thead>
+          <tr>
+            <th rowSpan={2}>반</th><th rowSpan={2}>재적</th>
+            {months.map((m) => <th key={m.month} colSpan={m.span}>{m.month}월</th>)}
+          </tr>
+          <tr>{dates.map((d) => <th key={d}>{Number(d.slice(8))}일</th>)}</tr>
+        </thead>
+        <tbody>
+          {roster.map((r) => (
+            <tr key={r.class_id}>
+              <td>{r.class_name}</td>
+              <td className="num">{r.enrolled_count}</td>
+              {dates.map((d) => <td key={d} className="num">{count(d, r.class_id) || ""}</td>)}
+            </tr>
+          ))}
+          {hasUnassigned && (
+            <tr>
+              <td>반 미배정</td><td></td>
+              {dates.map((d) => <td key={d} className="num">{count(d, null, "반 미배정") || ""}</td>)}
+            </tr>
+          )}
+          <tr>
+            <td>새친구/방문자</td><td></td>
+            {dates.map((d) => <td key={d} className="num">{count(d, null, "새친구/방문자") || ""}</td>)}
+          </tr>
+          <tr className="total">
+            <td>합계</td>
+            <td className="num">{enrolledTotal}</td>
+            {dates.map((d) => <td key={d} className="num">{total(d)}</td>)}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}

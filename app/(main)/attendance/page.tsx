@@ -1,0 +1,210 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { useDepartments } from "@/lib/useDepartments";
+import DepartmentSelect from "@/components/DepartmentSelect";
+import { lastSunday, shortDate } from "@/lib/date";
+import type { ClassRow, Department, Service, Student } from "@/lib/types";
+
+type Mark = { present: boolean; talent: string };
+
+export default function AttendancePage() {
+  const { departments, selected, setSelectedId, loading } = useDepartments();
+  const [date, setDate] = useState(lastSunday());
+
+  return (
+    <>
+      <div className="toolbar">
+        <h1>출석 체크</h1>
+        <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
+        <label className="inline">
+          날짜
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+      </div>
+      {loading ? <p>불러오는 중...</p> : selected && (
+        <AttendanceSheet key={`${selected.id}-${date}`} department={selected} date={date} />
+      )}
+    </>
+  );
+}
+
+function AttendanceSheet({ department, date }: { department: Department; date: string }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [marks, setMarks] = useState<Record<number, Mark>>({});
+  const [notHeld, setNotHeld] = useState(false);
+  const [visitorName, setVisitorName] = useState("");
+  const [status, setStatus] = useState<"loading" | "ready" | "saving" | "saved" | "dirty">("loading");
+  const [error, setError] = useState<string | null>(null);
+
+  const defaultTalent = String(department.default_talent);
+
+  const load = useCallback(async () => {
+    const [c, s, sv] = await Promise.all([
+      supabase.from("classes").select("*").eq("department_id", department.id)
+        .eq("is_active", true).order("sort_order").order("id"),
+      supabase.from("students").select("*").eq("department_id", department.id)
+        .eq("is_active", true).order("name"),
+      supabase.from("services").select("*").eq("department_id", department.id)
+        .eq("date", date).maybeSingle(),
+    ]);
+    const err = c.error ?? s.error ?? sv.error;
+    if (err) { setError(err.message); return; }
+
+    const service = sv.data as Service | null;
+    const attended: Record<number, number | null> = {};
+    if (service) {
+      const a = await supabase.from("attendance").select("student_id, talent")
+        .eq("service_id", service.id);
+      if (a.error) { setError(a.error.message); return; }
+      for (const row of a.data) attended[row.student_id] = row.talent;
+    }
+
+    const list = (s.data ?? []) as Student[];
+    const next: Record<number, Mark> = {};
+    for (const st of list) {
+      const has = st.id in attended;
+      next[st.id] = {
+        present: has,
+        talent: has && attended[st.id] != null ? String(attended[st.id]) : defaultTalent,
+      };
+    }
+    setClasses((c.data ?? []) as ClassRow[]);
+    setStudents(list);
+    setMarks(next);
+    setNotHeld(service ? !service.is_held : false);
+    setStatus(service ? "saved" : "ready");
+  }, [supabase, department.id, date, defaultTalent]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 최초 데이터 로드
+    load();
+  }, [load]);
+
+  function update(id: number, patch: Partial<Mark>) {
+    setMarks((m) => ({ ...m, [id]: { ...m[id], ...patch } }));
+    setStatus("dirty");
+  }
+
+  async function save() {
+    setStatus("saving");
+    setError(null);
+    const sv = await supabase.from("services")
+      .upsert({ department_id: department.id, date, is_held: !notHeld },
+        { onConflict: "department_id,date" })
+      .select().single();
+    if (sv.error) { setError(sv.error.message); setStatus("dirty"); return; }
+    const serviceId = (sv.data as Service).id;
+
+    const presentIds = notHeld ? [] : students.filter((s) => marks[s.id]?.present).map((s) => s.id);
+    if (presentIds.length > 0) {
+      const rows = presentIds.map((id) => ({
+        student_id: id,
+        service_id: serviceId,
+        talent: department.uses_talent ? Math.max(0, Number(marks[id].talent) || 0) : null,
+      }));
+      const up = await supabase.from("attendance").upsert(rows, { onConflict: "student_id,service_id" });
+      if (up.error) { setError(up.error.message); setStatus("dirty"); return; }
+    }
+    let del = supabase.from("attendance").delete().eq("service_id", serviceId);
+    if (presentIds.length > 0) del = del.not("student_id", "in", `(${presentIds.join(",")})`);
+    const d = await del;
+    if (d.error) { setError(d.error.message); setStatus("dirty"); return; }
+    setStatus("saved");
+  }
+
+  async function addVisitor(e: React.FormEvent) {
+    e.preventDefault();
+    const name = visitorName.trim();
+    if (!name) return;
+    const { data, error } = await supabase.from("students")
+      .insert({ department_id: department.id, member_type: "visitor", name, registered_at: date })
+      .select().single();
+    if (error) { setError(error.message); return; }
+    const st = data as Student;
+    setStudents((list) => [...list, st]);
+    setMarks((m) => ({ ...m, [st.id]: { present: true, talent: defaultTalent } }));
+    setVisitorName("");
+    setStatus("dirty");
+  }
+
+  if (status === "loading") return error ? <p className="error">{error}</p> : <p>불러오는 중...</p>;
+
+  const members = students.filter((s) => s.member_type === "member");
+  const groups: { key: string; title: string; list: Student[] }[] = [
+    ...classes.map((c) => ({
+      key: `c${c.id}`,
+      title: c.teacher_name ? `${c.name} (${c.teacher_name} 선생님)` : c.name,
+      list: members.filter((s) => s.class_id === c.id),
+    })),
+    {
+      key: "none",
+      title: "반 미배정",
+      list: members.filter((s) => !classes.some((c) => c.id === s.class_id)),
+    },
+    { key: "visitor", title: "새친구 / 방문자", list: students.filter((s) => s.member_type === "visitor") },
+  ].filter((g) => g.list.length > 0 || g.key === "visitor");
+
+  const presentCount = students.filter((s) => marks[s.id]?.present).length;
+
+  return (
+    <>
+      <div className="toolbar">
+        <strong>{shortDate(date)}</strong>
+        <label className="inline">
+          <input type="checkbox" checked={notHeld}
+            onChange={(e) => { setNotHeld(e.target.checked); setStatus("dirty"); }} />
+          이 날은 모임 없음 (출석률 계산에서 제외)
+        </label>
+        {!notHeld && <span>출석 {presentCount}명 / 재적 {members.length}명</span>}
+      </div>
+
+      {error && <p className="error">{error}</p>}
+
+      {!notHeld && groups.map((g) => (
+        <section key={g.key} className="card">
+          <h2>
+            {g.title}
+            <span className="muted"> {g.list.filter((s) => marks[s.id]?.present).length}/{g.list.length}</span>
+          </h2>
+          <ul className="attendance-list">
+            {g.list.map((s) => {
+              const m = marks[s.id];
+              return (
+                <li key={s.id} className={m?.present ? "present" : ""}>
+                  <label className="inline grow">
+                    <input type="checkbox" checked={!!m?.present}
+                      onChange={(e) => update(s.id, { present: e.target.checked })} />
+                    {s.name}
+                  </label>
+                  {department.uses_talent && (
+                    <input type="number" min={0} className="talent" disabled={!m?.present}
+                      value={m?.talent ?? ""} aria-label={`${s.name} 달란트`}
+                      onChange={(e) => update(s.id, { talent: e.target.value })} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {g.key === "visitor" && (
+            <form onSubmit={addVisitor} className="inline">
+              <input placeholder="새친구 이름" value={visitorName}
+                onChange={(e) => setVisitorName(e.target.value)} />
+              <button type="submit" className="secondary">추가</button>
+            </form>
+          )}
+        </section>
+      ))}
+
+      <div className="save-bar">
+        <span className="muted">
+          {status === "saved" ? "저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "저장하지 않은 변경사항이 있습니다" : ""}
+        </span>
+        <button onClick={save} disabled={status === "saving"}>저장</button>
+      </div>
+    </>
+  );
+}
