@@ -136,6 +136,7 @@ body:has(.save-bar) .app-footer { padding-bottom: 5rem; }
 
 .field-guide { margin: .5rem 0; max-width: 760px; }
 .field-guide td, .field-guide th { white-space: normal; }
-.badge { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: .78rem;
+.badge { display: inline-block; margin-left: .3rem; padding: .05rem .5rem; border-radius: 999px; font-size: .78rem;
   background: #eef0f3; color: var(--muted); font-weight: 600; }
 .badge.required { background: #fdecec; color: var(--danger); }
+tr.import-check td { background: #fff1d6; }
