@@ -20,6 +20,22 @@ const HEADER_ALIASES: Record<string, Field> = {
   반: "class_name", 소속반: "class_name",
 };
 
+/** 양식의 각 항목: 필수 여부와 입력 예시 (화면 안내와 양식 파일이 함께 사용) */
+export interface FieldSpec { field: Field; label: string; required: boolean; example: string; note?: string }
+
+export const FIELD_SPECS: FieldSpec[] = [
+  { field: "name", label: "이름", required: true, example: "홍길동" },
+  { field: "gender", label: "성별", required: false, example: "남", note: "남/여 (남자/여자도 가능)" },
+  { field: "birth_date", label: "생년월일", required: false, example: "2015-03-02", note: "2015.3.2, 20150302 도 가능" },
+  { field: "school", label: "학교", required: false, example: "선두초" },
+  { field: "phone", label: "연락처", required: false, example: "010-1234-5678" },
+  { field: "parent_phone", label: "부모 연락처", required: false, example: "010-9876-5432" },
+  { field: "address", label: "주소", required: false, example: "OO시 OO구 OO로 12" },
+  { field: "class_name", label: "반", required: false, example: "1반", note: "비우면 반 미배정" },
+];
+
+export const REQUIRED_FIELDS = FIELD_SPECS.filter((f) => f.required).map((f) => f.field);
+
 /** 머리글이 없을 때 기본 칸 순서 (시트의 학생 명부 순서) */
 export const DEFAULT_ORDER: Field[] = ["name", "gender", "birth_date", "school", "phone", "parent_phone", "address"];
 
@@ -75,7 +91,9 @@ export function splitTable(text: string): string[][] {
 }
 
 function headerField(cell: string): Field | null {
-  return HEADER_ALIASES[cell.replace(/\s/g, "")] ?? null;
+  // '이름(필수)', '*이름' 같은 표시는 떼고 비교
+  const key = cell.replace(/\(.*?\)|\*/g, "").replace(/\s/g, "");
+  return HEADER_ALIASES[key] ?? null;
 }
 
 /** 여러 날짜 표기를 'YYYY-MM-DD' 로. 실패하면 null */
@@ -144,7 +162,9 @@ export function parseStudents(text: string): ParseResult {
     const warnings: string[] = [];
 
     const name = get("name").trim().slice(0, 50);
-    if (!name) errors.push("이름 없음");
+    for (const spec of FIELD_SPECS) {
+      if (spec.required && !get(spec.field).trim()) errors.push(`${spec.label}(필수) 없음`);
+    }
 
     const g = normalizeGender(get("gender"));
     if (g === undefined) warnings.push(`성별 '${get("gender")}'을(를) 알 수 없어 비워 둠`);
@@ -172,7 +192,7 @@ export function parseStudents(text: string): ParseResult {
 }
 
 /** 양식 파일 머리글 */
-export const TEMPLATE_HEADERS = ["이름", "성별", "생년월일", "학교", "연락처", "부모 연락처", "주소", "반"];
+export const TEMPLATE_HEADERS = FIELD_SPECS.map((f) => (f.required ? `${f.label}(필수)` : f.label));
 
 /** 엑셀에서 한글이 깨지지 않도록 BOM 을 붙인 CSV 양식 */
 export function templateCsv(): string {

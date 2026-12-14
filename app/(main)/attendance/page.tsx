@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import { studentLabels } from "@/lib/names";
 import { addWeeks, lastSunday, recentSundays, sundayLabel } from "@/lib/date";
 import type { ClassRow, Department, Service, Student } from "@/lib/types";
 
@@ -134,6 +135,8 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
     e.preventDefault();
     const name = visitorName.trim();
     if (!name) return;
+    if (students.some((s) => s.name === name) &&
+        !confirm(`'${name}' 이름의 학생이 이미 있습니다.\n동명이인(다른 사람)이면 [확인]을 눌러 새로 추가하세요.\n같은 학생이면 [취소]를 누르고 명단에서 체크해 주세요.`)) return;
     const { data, error } = await supabase.from("students")
       .insert({ department_id: department.id, member_type: "visitor", name, registered_at: date })
       .select().single();
@@ -148,6 +151,7 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
   if (status === "loading") return error ? <p className="error">{error}</p> : <p>불러오는 중...</p>;
 
   const members = students.filter((s) => s.member_type === "member");
+  const labels = studentLabels(students, classes); // 동명이인이면 반·생년월일을 붙여 표시
   const groups: { key: string; title: string; list: Student[] }[] = [
     ...classes.map((c) => ({
       key: `c${c.id}`,
@@ -211,11 +215,11 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
                   <label className="inline grow">
                     <input type="checkbox" checked={!!m?.present}
                       onChange={(e) => update(s.id, { present: e.target.checked })} />
-                    {s.name}
+                    {labels.get(s.id) ?? s.name}
                   </label>
                   {department.uses_talent && (
                     <input type="number" min={0} className="talent" disabled={!m?.present}
-                      value={m?.talent ?? ""} aria-label={`${s.name} 달란트`}
+                      value={m?.talent ?? ""} aria-label={`${labels.get(s.id) ?? s.name} 달란트`}
                       onChange={(e) => update(s.id, { talent: e.target.value })} />
                   )}
                 </li>

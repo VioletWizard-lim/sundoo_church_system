@@ -70,6 +70,11 @@ function StudentList({ department, canManage }: { department: Department; canMan
     e.preventDefault();
     if (!editing) return;
     const f = editing.form;
+    const sameName = rows.filter((r) => r.name === f.name.trim() && r.id !== editing.id);
+    if (sameName.length > 0) {
+      const who = sameName.map((r) => `${r.class_name ?? (r.member_type === "visitor" ? "새친구" : "반 미배정")}${r.birth_date ? `, ${r.birth_date}` : ""}`).join(" / ");
+      if (!confirm(`'${f.name.trim()}' 이름의 학생이 이미 있습니다 (${who}).\n동명이인이면 [확인]을 눌러 저장하세요. 구분을 위해 생년월일 입력을 권장합니다.`)) return;
+    }
     const payload = {
       ...f,
       name: f.name.trim(),
@@ -102,6 +107,9 @@ function StudentList({ department, canManage }: { department: Department; canMan
     setError(error ? error.message : null);
     load();
   }
+
+  const nameCount = new Map<string, number>();
+  for (const r of rows) nameCount.set(r.name, (nameCount.get(r.name) ?? 0) + 1);
 
   const filtered = rows.filter((r) => (showInactive || r.is_active) && r.name.includes(search.trim()));
   const classOrder = (r: StudentSummary) =>
@@ -189,7 +197,10 @@ function StudentList({ department, canManage }: { department: Department; canMan
             {filtered.map((r) => (
               <tr key={r.id} className={r.is_active ? "" : "inactive"}>
                 <td>{r.member_type === "visitor" ? "새친구" : (r.class_name ?? "-")}</td>
-                <td>{r.name}</td>
+                <td>
+                  {r.name}
+                  {(nameCount.get(r.name) ?? 0) > 1 && <span className="badge" title="같은 이름의 학생이 있습니다">동명이인</span>}
+                </td>
                 <td>{r.gender ?? ""}</td>
                 <td>{r.birth_date ?? ""}</td>
                 <td>{r.school ?? ""}</td>
