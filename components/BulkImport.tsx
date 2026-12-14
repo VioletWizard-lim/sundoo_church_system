@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
-  FIELD_LABEL, MAX_ROWS, parseStudents, readCsvFile, templateCsv,
+  FIELD_LABEL, FIELD_SPECS, MAX_ROWS, REQUIRED_FIELDS, parseStudents, readCsvFile, templateCsv,
   type ParseResult, type ParsedRow,
 } from "@/lib/bulkImport";
 import { toYmd } from "@/lib/date";
@@ -50,7 +50,10 @@ export default function BulkImport({
     setFileName(file.name);
     const result = parseStudents(await readCsvFile(file));
     if (result.rows.length === 0) return setError("파일에 학생 정보가 없습니다.");
-    if (!result.columns.includes("name")) return setError("'이름' 칸을 찾지 못했습니다. 양식 파일을 사용해 주세요.");
+    const missing = REQUIRED_FIELDS.filter((f) => !result.columns.includes(f));
+    if (missing.length) {
+      return setError(`필수 항목 칸(${missing.map((f) => FIELD_LABEL[f]).join(", ")})을 찾지 못했습니다. 양식 파일을 사용해 주세요.`);
+    }
     setParsed(result);
   }
 
@@ -121,12 +124,27 @@ export default function BulkImport({
         </li>
         <li>
           엑셀이나 구글 시트로 열어 한 줄에 학생 한 명씩 작성합니다. 머리글(첫 줄)은 지우지 마세요.
-          <ul className="muted small">
-            <li>이름만 필수이고 나머지는 비워도 됩니다.</li>
-            <li>성별: 남/여 · 생년월일: 2015-03-02, 2015.3.2, 20150302 모두 가능</li>
-            <li>반: 이 부서에 만들어 둔 반 이름 ({classes.map((c) => c.name).join(", ") || "아직 없음"})</li>
-            <li>최대 {MAX_ROWS}명까지 한 번에 등록할 수 있습니다.</li>
-          </ul>
+          <table className="field-guide">
+            <thead><tr><th>항목</th><th>입력</th><th>예시</th><th>참고</th></tr></thead>
+            <tbody>
+              {FIELD_SPECS.map((f) => (
+                <tr key={f.field}>
+                  <td><strong>{f.label}</strong></td>
+                  <td>{f.required ? <span className="badge required">필수</span> : <span className="badge">선택</span>}</td>
+                  <td><code>{f.example}</code></td>
+                  <td className="muted small">
+                    {f.field === "class_name"
+                      ? `이 부서의 반 이름: ${classes.map((c) => c.name).join(", ") || "아직 없음"} (비우면 반 미배정)`
+                      : (f.note ?? "")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted small">
+            <span className="badge required">필수</span> 항목이 비어 있는 줄은 등록되지 않습니다.
+            선택 항목은 비워도 됩니다. 한 번에 최대 {MAX_ROWS}명까지 등록할 수 있습니다.
+          </p>
         </li>
         <li>
           <strong>CSV</strong> 형식으로 저장한 뒤 올립니다. (구글 시트: 파일 → 다운로드 → CSV)
