@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { LAST_ACTIVITY_KEY } from "@/lib/auth";
 
 const LINKS = [
+  { href: "/", label: "홈" },
   { href: "/attendance", label: "출석 체크" },
   { href: "/students", label: "학생 명부" },
   { href: "/stats", label: "출석 인원" },
@@ -27,7 +28,7 @@ export default function Nav() {
     <nav className="nav">
       <Link href="/" className="brand" title="처음 화면으로">선두교회 주일학교 출석 시스템</Link>
       {LINKS.map((l) => (
-        <Link key={l.href} href={l.href} className={pathname.startsWith(l.href) ? "active" : ""}>
+        <Link key={l.href} href={l.href} className={(l.href === "/" ? pathname === "/" : pathname.startsWith(l.href)) ? "active" : ""}>
           {l.label}
         </Link>
       ))}

@@ -4,7 +4,7 @@ import { randomInt } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_BULK_ACCOUNTS, LOGIN_ID_PATTERN, LOGIN_ID_RULE, loginIdToEmail, validatePassword } from "@/lib/auth";
-import { ROLE_RANK, type DepartmentStaff, type StaffRole } from "@/lib/types";
+import type { StaffRole } from "@/lib/types";
 
 /**
  * 계정 관리 서버 액션.
@@ -18,13 +18,6 @@ interface Caller {
   userId: string;
   isAdmin: boolean;
   roles: Map<number, StaffRole>; // 부서별 내 역할
-}
-
-/** 호출자의 해당 부서 서열 (관리자 99, 소속 없음 0) */
-function rankIn(caller: Caller, departmentId: number): number {
-  if (caller.isAdmin) return 99;
-  const role = caller.roles.get(departmentId);
-  return role ? ROLE_RANK[role] : 0;
 }
 
 function isStaffRole(v: unknown): v is StaffRole {
@@ -49,20 +42,6 @@ async function getCaller(): Promise<Caller | null> {
     isAdmin: staff.is_admin,
     roles: new Map((memberships ?? []).map((m) => [m.department_id, m.role as StaffRole])),
   };
-}
-
-/** 다른 계정을 관리해도 되는지: 대상이 소속된 모든 부서에서 내 서열이 대상보다 높을 때 */
-async function canManageAccount(caller: Caller, targetUserId: string): Promise<boolean> {
-  if (caller.isAdmin) return true;
-  const admin = createAdminClient();
-  const [{ data: target }, { data: memberships }] = await Promise.all([
-    admin.from("staff").select("is_admin").eq("user_id", targetUserId).maybeSingle(),
-    admin.from("department_staff").select("department_id, role").eq("user_id", targetUserId),
-  ]);
-  if (!target || target.is_admin) return false;
-  const list = (memberships ?? []) as Pick<DepartmentStaff, "department_id" | "role">[];
-  if (list.length === 0) return false;
-  return list.every((m) => isStaffRole(m.role) && rankIn(caller, m.department_id) > ROLE_RANK[m.role]);
 }
 
 const DENIED: Result = { ok: false, error: "권한이 없습니다." };
@@ -209,11 +188,25 @@ export async function resetPassword(targetUserId: string, newPassword: string): 
   if (!caller) return DENIED;
   const pwError = validatePassword(String(newPassword ?? ""));
   if (pwError) return { ok: false, error: pwError };
-  if (targetUserId !== caller.userId && !(await canManageAccount(caller, targetUserId))) return DENIED;
+  // 비밀번호 직접 변경은 본인만. 관리자는 다른 사람 비밀번호를 '초기화'만 할 수 있다.
+  if (targetUserId !== caller.userId) return DENIED;
+  return setPassword(targetUserId, newPassword);
+}
 
-  const { error } = await createAdminClient().auth.admin.updateUserById(targetUserId, {
-    password: newPassword,
-  });
+/** 관리자 전용: 무작위 초기 비밀번호로 초기화하고, 그 비밀번호를 한 번만 돌려준다 */
+export async function adminResetPassword(
+  targetUserId: string,
+): Promise<{ ok: true; password: string } | { ok: false; error: string }> {
+  const caller = await getCaller();
+  if (!caller?.isAdmin) return { ok: false, error: "권한이 없습니다." };
+  if (targetUserId === caller.userId) return { ok: false, error: "본인 비밀번호는 내 계정에서 바꿔 주세요." };
+  const password = generatePassword();
+  const res = await setPassword(targetUserId, password);
+  return res.ok ? { ok: true, password } : res;
+}
+
+async function setPassword(userId: string, password: string): Promise<Result> {
+  const { error } = await createAdminClient().auth.admin.updateUserById(userId, { password });
   if (error) {
     console.error("updateUser failed", error);
     return { ok: false, error: "비밀번호를 바꾸지 못했습니다." };

@@ -37,7 +37,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (user && isLoginPage) {
-    return NextResponse.redirect(new URL("/attendance", request.url));
+    return NextResponse.redirect(new URL("/", request.url));
   }
   return response;
 }

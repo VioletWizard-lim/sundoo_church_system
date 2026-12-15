@@ -6,7 +6,7 @@ import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import AccountBulkImport from "@/components/AccountBulkImport";
-import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accounts";
+import { adminResetPassword, createAccount, deleteAccount, resetPassword } from "@/app/actions/accounts";
 import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
@@ -15,7 +15,7 @@ type TabKey = "accounts" | "departments" | "department";
 
 export default function SettingsPage() {
   const deps = useDepartments();
-  const { me, memberships, isAdmin, canManage, rankIn, loading, error } = useMe();
+  const { me, memberships, isAdmin, canManage, loading, error } = useMe();
   const [tab, setTab] = useState<TabKey | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [accountsVersion, setAccountsVersion] = useState(0); // 일괄 등록 후 계정 목록 새로고침용
@@ -73,8 +73,7 @@ export default function SettingsPage() {
                 <AccountBulkImport departments={deps.departments}
                   onDone={() => setAccountsVersion((v) => v + 1)} onClose={() => setBulkOpen(false)} />
               )}
-              <AccountsManager key={`a${accountDept.id}-${accountsVersion}`} department={accountDept} me={me} isAdmin={isAdmin}
-                myRank={rankIn(accountDept.id)} />
+              <AccountsManager key={`a${accountDept.id}-${accountsVersion}`} department={accountDept} me={me} isAdmin={isAdmin} />
             </>
           )}
         </>
@@ -369,13 +368,14 @@ function ClassesManager({ department }: { department: Department }) {
 
 type Account = Staff & { role: StaffRole };
 
-function AccountsManager({ department, me, isAdmin, myRank }: { department: Department; me: Staff; isAdmin: boolean; myRank: number }) {
+function AccountsManager({ department, me, isAdmin }: { department: Department; me: Staff; isAdmin: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [admins, setAdmins] = useState<Staff[]>([]);
   const [form, setForm] = useState({ loginId: "", name: "", password: "", role: "teacher" as StaffRole | "admin" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
 
   const load = useCallback(async () => {
     const { data: links } = await supabase.from("department_staff").select("*").eq("department_id", department.id);
@@ -413,12 +413,15 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
     load();
   }
 
-  async function onReset(a: Staff) {
-    const pw = prompt(`${a.name}(${a.login_id})의 새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`);
-    if (!pw) return;
-    const res = await resetPassword(a.user_id, pw);
-    setMsg(res.ok ? { ok: true, text: `${a.name}의 비밀번호를 바꿨습니다.` } : { ok: false, text: res.error });
+  /** 관리자: 무작위 비밀번호로 초기화 (결과를 한 번만 보여줌) */
+  async function onResetRandom(a: Staff) {
+    if (!confirm(`${a.name}(${a.login_id})의 비밀번호를 새 무작위 비밀번호로 초기화할까요?`)) return;
+    const res = await adminResetPassword(a.user_id);
+    setResetInfo(res.ok ? { name: a.name, loginId: a.login_id, password: res.password } : null);
+    setMsg(res.ok ? null : { ok: false, text: res.error });
   }
+
+
 
   async function onDelete(a: Staff) {
     if (!confirm(`${a.name}(${a.login_id}) 계정을 삭제할까요? 이 사람은 더 이상 로그인할 수 없습니다.`)) return;
@@ -427,9 +430,8 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
     load();
   }
 
-  // 나보다 낮은 역할의 계정만 관리 가능 (화면 표시용, 최종 판단은 서버가 함)
-  const canEdit = (a: Account | Staff) =>
-    a.user_id !== me.user_id && (isAdmin || ("role" in a && !a.is_admin && myRank > ROLE_RANK[a.role]));
+  // 다른 사람 계정의 비밀번호·삭제는 관리자만 (화면 표시용, 최종 판단은 서버가 함)
+  const canEdit = (a: Account | Staff) => isAdmin && a.user_id !== me.user_id;
 
   const rows = (list: (Account | Staff)[], label: (a: Account | Staff) => string) =>
     list.map((a) => (
@@ -440,8 +442,8 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
         <td className="actions">
           {canEdit(a) && (
             <>
-              <button className="secondary" onClick={() => onReset(a)}>비밀번호 재설정</button>
-              {isAdmin && <button className="danger" onClick={() => onDelete(a)}>삭제</button>}
+              <button className="secondary" onClick={() => onResetRandom(a)} title="무작위 비밀번호로 초기화">비밀번호 초기화</button>
+              <button className="danger" onClick={() => onDelete(a)}>삭제</button>
             </>
           )}
         </td>
@@ -487,6 +489,32 @@ function AccountsManager({ department, me, isAdmin, myRank }: { department: Depa
       </>
       ) : (
         <p className="muted small">새 계정 만들기와 삭제는 관리자만 할 수 있습니다. 필요하면 관리자에게 요청해 주세요.</p>
+      )}
+      {resetInfo && (
+        <div className="notice">
+          <p>
+            🔒 <strong>{resetInfo.name}</strong>(<code>{resetInfo.loginId}</code>)의 새 비밀번호:{" "}
+            <code className="big-code">{resetInfo.password}</code>
+          </p>
+          <p className="small">이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하고, 로그인 후 설정 → 계정 관리 → 내 계정에서 바로 바꾸도록 안내해 주세요.</p>
+          <div className="actions">
+            <button className="secondary" onClick={() => navigator.clipboard?.writeText(resetInfo.password)}>복사</button>
+            <button className="secondary" onClick={() => setResetInfo(null)}>확인 (숨기기)</button>
+          </div>
+        </div>
+      )}
+      {resetInfo && (
+        <div className="notice">
+          <p>
+            🔒 <strong>{resetInfo.name}</strong>(<code>{resetInfo.loginId}</code>)의 새 비밀번호:{" "}
+            <code className="big-code">{resetInfo.password}</code>
+          </p>
+          <p className="small">이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하고, 로그인 후 설정 → 계정 관리 → 내 계정에서 바로 바꾸도록 안내해 주세요.</p>
+          <div className="actions">
+            <button className="secondary" onClick={() => navigator.clipboard?.writeText(resetInfo.password)}>복사</button>
+            <button className="secondary" onClick={() => setResetInfo(null)}>확인 (숨기기)</button>
+          </div>
+        </div>
       )}
       {msg && <p className={msg.ok ? "success" : "error"}>{msg.text}</p>}
     </section>
