@@ -44,7 +44,6 @@ export default function LoginPage() {
     }
     markActivity(); // 자동 로그아웃 타이머 시작
     router.replace("/attendance");
-    router.refresh();
   }
 
   return (
