@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
@@ -11,13 +12,29 @@ import { LOGIN_ID_RULE, NAME_CHANGED_EVENT, PASSWORD_MIN_LENGTH, loginIdToEmail,
 import { afterSelfEdit } from "@/lib/selfEdit";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
-/** 탭: 계정 관리 / 부서 관리(관리자) / 각 부서 관리(목록에서 부서 선택) */
-type TabKey = "accounts" | "password" | "departments" | "department";
+/** 탭: 계정 관리 / 내 정보 수정 / 부서 관리(관리자) / 각 부서 관리(목록에서 부서 선택) */
+type TabKey = "accounts" | "me" | "departments" | "department";
 
 export default function SettingsPage() {
+  // 주소의 ?tab= 값을 읽으므로 Suspense 로 감싼다
+  return (
+    <Suspense fallback={<p>불러오는 중...</p>}>
+      <Settings />
+    </Suspense>
+  );
+}
+
+function Settings() {
   const deps = useDepartments();
   const { me, memberships, isAdmin, canManage, loading, error } = useMe();
-  const [tab, setTab] = useState<TabKey | null>(null);
+  const tabParam = useSearchParams().get("tab") as TabKey | null; // 상단 이름 클릭 시 ?tab=me
+  const [tab, setTab] = useState<TabKey | null>(tabParam);
+  // 설정 화면에 있는 상태에서 상단 이름을 눌러도 탭이 바뀌게
+  const [prevParam, setPrevParam] = useState(tabParam);
+  if (tabParam !== prevParam) {
+    setPrevParam(tabParam);
+    if (tabParam) setTab(tabParam);
+  }
   const [bulkOpen, setBulkOpen] = useState(false);
   const [accountsAll, setAccountsAll] = useState(false); // 계정 관리: '전체' 선택
   const [accountsVersion, setAccountsVersion] = useState(0); // 일괄 등록 후 계정 목록 새로고침용
@@ -39,12 +56,13 @@ export default function SettingsPage() {
   // 보이는 탭은 권한에 따라 다름 (실제 권한 검사는 DB 와 서버가 함)
   const managed = deps.departments.filter((d) => canManage(d.id));
   const tabs: { key: TabKey; label: string }[] = [
-    { key: "accounts", label: "계정 관리" },
-    { key: "password", label: "비밀번호 변경" },
+    // 계정 관리: 관리자, 교역자, 서기 (관리할 부서가 있을 때만)
+    ...(managed.length > 0 ? [{ key: "accounts" as const, label: "계정 관리" }] : []),
+    { key: "me", label: "내 정보 수정" },
     ...(isAdmin ? [{ key: "departments" as const, label: "부서 관리" }] : []),
     ...(managed.length > 0 ? [{ key: "department" as const, label: "각 부서 관리" }] : []),
   ];
-  const current = tabs.find((t) => t.key === tab)?.key ?? "accounts";
+  const current = tabs.find((t) => t.key === tab)?.key ?? tabs[0].key;
   // 부서 선택: 관리 가능한 부서 중에서 (계정 관리, 각 부서 관리 탭이 같은 선택을 공유)
   const managedDept = managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
   const accountDept = managedDept;
@@ -63,7 +81,6 @@ export default function SettingsPage() {
 
       {current === "accounts" && (
         <>
-          <MyAccount me={me} roles={myRoles} />
           {accountDept && (
             <>
               <div className="toolbar">
@@ -88,7 +105,7 @@ export default function SettingsPage() {
         </>
       )}
 
-      {current === "password" && <PasswordChange me={me} />}
+      {current === "me" && <MyInfo me={me} roles={myRoles} />}
 
       {current === "departments" && isAdmin && (
         <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />
@@ -137,47 +154,30 @@ function MoveButtons({ index, count, onMove }: { index: number; count: number; o
   );
 }
 
-/* ---------------- 내 계정 ---------------- */
+/* ---------------- 내 정보 수정 ---------------- */
 
-function MyAccount({ me, roles }: { me: Staff; roles: string }) {
+/** 본인 이름·비밀번호 변경 */
+function MyInfo({ me, roles }: { me: Staff; roles: string }) {
   const [name, setName] = useState(me.name); // 화면에 보이는 내 이름
   const [nameInput, setNameInput] = useState(me.name);
   const [nameMsg, setNameMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  return (
-    <section className="card">
-      <h2>내 계정</h2>
-      <p>
-        {name} (아이디: <code>{me.login_id}</code>) · {roles || "담당 부서 없음"}
-      </p>
-      <h3>이름 변경</h3>
-      <form className="row-form" onSubmit={async (e) => {
-        e.preventDefault();
-        const res = await updateMyName(nameInput);
-        if (res.ok) {
-          setName(nameInput.trim());
-          window.dispatchEvent(new CustomEvent(NAME_CHANGED_EVENT, { detail: nameInput.trim() }));
-        }
-        setNameMsg(res.ok ? { ok: true, text: "이름을 바꿨습니다." } : { ok: false, text: res.error });
-      }}>
-        <input value={nameInput} aria-label="이름" maxLength={30} onChange={(e) => setNameInput(e.target.value)} required />
-        <button type="submit" disabled={nameInput.trim() === name || !nameInput.trim()}>이름 변경</button>
-      </form>
-      {nameMsg && <p className={nameMsg.ok ? "success" : "error"}>{nameMsg.text}</p>}
-      <p className="muted">비밀번호는 위쪽 <b>비밀번호 변경</b> 탭에서 바꿀 수 있습니다.</p>
-    </section>
-  );
-}
-
-/** 본인 비밀번호 변경 (현재 비밀번호 확인 후) */
-function PasswordChange({ me }: { me: Staff }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function onSubmit(e: React.FormEvent) {
+  async function onSaveName(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await updateMyName(nameInput);
+    if (res.ok) {
+      setName(nameInput.trim());
+      window.dispatchEvent(new CustomEvent(NAME_CHANGED_EVENT, { detail: nameInput.trim() }));
+    }
+    setNameMsg(res.ok ? { ok: true, text: "이름을 바꿨습니다." } : { ok: false, text: res.error });
+  }
+
+  async function onSavePassword(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
     if (next !== confirm) return setMsg({ ok: false, text: "새 비밀번호가 서로 다릅니다." });
@@ -202,9 +202,21 @@ function PasswordChange({ me }: { me: Staff }) {
 
   return (
     <section className="card">
-      <h2>비밀번호 변경</h2>
-      <p className="muted">아이디: <code>{me.login_id}</code></p>
-      <form onSubmit={onSubmit} className="row-form">
+      <h2>내 정보</h2>
+      <p>
+        {name} (아이디: <code>{me.login_id}</code>) · {roles || "담당 부서 없음"}
+      </p>
+      <p className="muted">아이디와 역할은 관리자만 바꿀 수 있습니다.</p>
+
+      <h3>이름 변경</h3>
+      <form className="row-form" onSubmit={onSaveName}>
+        <input value={nameInput} aria-label="이름" maxLength={30} onChange={(e) => setNameInput(e.target.value)} required />
+        <button type="submit" disabled={nameInput.trim() === name || !nameInput.trim()}>이름 변경</button>
+      </form>
+      {nameMsg && <p className={nameMsg.ok ? "success" : "error"}>{nameMsg.text}</p>}
+
+      <h3>비밀번호 변경</h3>
+      <form onSubmit={onSavePassword} className="row-form">
         <input type="password" placeholder="현재 비밀번호" value={current} autoComplete="current-password"
           onChange={(e) => setCurrent(e.target.value)} required />
         <input type="password" placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={next}

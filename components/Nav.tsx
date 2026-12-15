@@ -45,7 +45,7 @@ export default function Nav() {
         </Link>
       ))}
       {shownName && (
-        <Link href="/settings" className="me" title="내 계정 설정">
+        <Link href="/settings?tab=me" className="me" title="내 정보 수정">
           {shownName} 님
         </Link>
       )}
