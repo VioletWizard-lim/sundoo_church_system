@@ -430,6 +430,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
   // 수정 중인 계정 (관리자만). role 이 null 이면 이름만 수정
   const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string; role: StaffRole | "admin" | null } | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     const { data: links } = await supabase.from("department_staff").select("*").eq("department_id", department.id);
@@ -488,10 +489,12 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
   const canEdit = (a: Account | Staff) => isAdmin && a.user_id !== me.user_id;
 
   async function saveEdit() {
-    if (!editRow) return;
+    if (!editRow || saving) return; // 저장 중 중복 요청 방지
+    setSaving(true);
     const res = await adminUpdateAccount(editRow.userId, {
       name: editRow.name, loginId: editRow.loginId, role: editRow.role, departmentId: department.id,
     });
+    setSaving(false);
     if (!res.ok) return setMsg({ ok: false, text: res.error });
     if (editRow.userId === me.user_id && afterSelfEdit(me, editRow)) return;
     setMsg({ ok: true, text: "계정 정보를 바꿨습니다." });
@@ -535,7 +538,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
         <td className="actions">
           {isAdmin && (editing ? (
             <>
-              <button onClick={saveEdit}>저장</button>
+              <button onClick={saveEdit} disabled={saving}>{saving ? "저장 중..." : "저장"}</button>
               <button className="secondary" onClick={() => setEditRow(null)}>취소</button>
             </>
           ) : (
@@ -641,6 +644,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
   const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ loginId: "", name: "", password: "", role: "teacher" as StaffRole | "admin", departmentId: "" });
   const [busy, setBusy] = useState(false);
 
@@ -672,10 +676,12 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
     .sort((a, b) => Number(b.is_admin) - Number(a.is_admin) || a.name.localeCompare(b.name));
 
   async function saveName() {
-    if (!editRow) return;
+    if (!editRow || saving) return; // 저장 중 중복 요청 방지
+    setSaving(true);
     const res = await adminUpdateAccount(editRow.userId, {
       name: editRow.name, loginId: editRow.loginId, role: null, departmentId: null,
     });
+    setSaving(false);
     if (!res.ok) return setMsg({ ok: false, text: res.error });
     if (editRow.userId === me.user_id && afterSelfEdit(me, editRow)) return;
     setMsg({ ok: true, text: "계정 정보를 바꿨습니다." });
@@ -748,7 +754,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
                   <td className="actions">
                     {isAdmin && (editing ? (
                       <>
-                        <button onClick={saveName}>저장</button>
+                        <button onClick={saveName} disabled={saving}>{saving ? "저장 중..." : "저장"}</button>
                         <button className="secondary" onClick={() => setEditRow(null)}>취소</button>
                       </>
                     ) : (

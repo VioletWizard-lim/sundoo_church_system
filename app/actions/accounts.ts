@@ -328,10 +328,13 @@ export async function adminUpdateAccount(
 
   // 로그인은 '아이디@도메인' 이메일로 하므로 인증 계정의 이메일도 함께 변경
   if (newLoginId) {
+    const started = Date.now();
     const { error } = await admin.auth.admin.updateUserById(targetUserId, {
       email: loginIdToEmail(newLoginId),
       email_confirm: true,
     });
+    // 아이디 변경이 느린 원인 확인용 (개인정보 없이 소요 시간만 기록)
+    console.info(`[adminUpdateAccount] auth email update took ${Date.now() - started}ms`);
     if (error) {
       console.error("adminUpdateAccount email change failed", error);
       return { ok: false, error: "아이디를 바꾸지 못했습니다. 이미 사용 중일 수 있습니다." };
