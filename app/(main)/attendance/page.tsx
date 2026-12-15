@@ -190,6 +190,17 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
         </label>
       </div>
 
+      {/* 저장 막대: 화면 위쪽 오른쪽에 붙어 있음 (아래로 내려도 보임) */}
+      <div className="save-bar">
+        {!notHeld && <strong>전체 출석 {presentCount}명</strong>}
+        <span className={status === "dirty" ? "unsaved" : "muted"}>
+          {status === "saved" ? "✓ 저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "⚠ 저장 안 됨" : ""}
+        </span>
+        <button className={status === "dirty" ? "save-btn pulse" : "save-btn"} onClick={save} disabled={status === "saving"}>
+          {status === "saving" ? "저장 중..." : "출석 저장"}
+        </button>
+      </div>
+
       {!notHeld && (
         <div className="summary">
           <div className="summary-main">
@@ -244,15 +255,6 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
         </section>
       ))}
 
-      <div className="save-bar">
-        {!notHeld && <strong>전체 출석 {presentCount}명</strong>}
-        <span className={status === "dirty" ? "unsaved" : "muted"}>
-          {status === "saved" ? "✓ 저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "⚠ 저장 안 됨" : ""}
-        </span>
-        <button className={status === "dirty" ? "save-btn pulse" : "save-btn"} onClick={save} disabled={status === "saving"}>
-          {status === "saving" ? "저장 중..." : "출석 저장"}
-        </button>
-      </div>
     </>
   );
 }
