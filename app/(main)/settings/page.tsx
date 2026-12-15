@@ -307,17 +307,52 @@ function ClassesManager({ department }: { department: Department }) {
   const supabase = useMemo(() => createClient(), []);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [name, setName] = useState("");
-  const [teacher, setTeacher] = useState("");
+  const [teacher, setTeacher] = useState(""); // 새 반의 담임 계정 user_id
+  const [teachers, setTeachers] = useState<{ user_id: string; name: string; login_id: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // 수정 중인 반 (한 번에 하나)
+  // 수정 중인 반 (한 번에 하나). teacher 는 담임 계정 user_id ('' = 없음)
   const [editing, setEditing] = useState<{ id: number; name: string; teacher: string } | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from("classes").select("*")
-      .eq("department_id", department.id).order("sort_order").order("id");
-    if (error) setError(error.message);
-    setClasses((data ?? []) as ClassRow[]);
+    const [c, t] = await Promise.all([
+      supabase.from("classes").select("*")
+        .eq("department_id", department.id).order("sort_order").order("id"),
+      // 이 부서의 교사 계정 (담임으로 지정할 수 있는 사람)
+      supabase.from("department_staff").select("user_id, staff(name, login_id)")
+        .eq("department_id", department.id).eq("role", "teacher"),
+    ]);
+    const err = c.error ?? t.error;
+    if (err) setError(err.message);
+    setClasses((c.data ?? []) as ClassRow[]);
+    type Row = { user_id: string; staff: { name: string; login_id: string } | { name: string; login_id: string }[] | null };
+    setTeachers(((t.data ?? []) as Row[])
+      .map((r) => {
+        const st = Array.isArray(r.staff) ? r.staff[0] : r.staff;
+        return { user_id: r.user_id, name: st?.name ?? "(이름 없음)", login_id: st?.login_id ?? "" };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name)));
   }, [supabase, department.id]);
+
+  /** 담임 계정 id → 저장할 값 (표시용 이름도 함께) */
+  const teacherFields = (userId: string) => {
+    const t = teachers.find((x) => x.user_id === userId);
+    return { teacher_user_id: t ? t.user_id : null, teacher_name: t ? t.name : null };
+  };
+  const teacherLabel = (c: ClassRow) => {
+    if (c.teacher_user_id) {
+      const t = teachers.find((x) => x.user_id === c.teacher_user_id);
+      return t ? `${t.name} (${t.login_id})` : <span className="muted">{c.teacher_name ?? "?"} (이 부서 교사 아님)</span>;
+    }
+    return c.teacher_name
+      ? <span className="muted">{c.teacher_name} (계정 미연결)</span>
+      : <span className="muted">-</span>;
+  };
+  const teacherSelect = (value: string, onChange: (v: string) => void, label: string) => (
+    <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+      <option value="">담임 없음</option>
+      {teachers.map((t) => <option key={t.user_id} value={t.user_id}>{t.name} ({t.login_id})</option>)}
+    </select>
+  );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 최초 데이터 로드
@@ -335,7 +370,7 @@ function ClassesManager({ department }: { department: Department }) {
     if (!name.trim()) return;
     await run(supabase.from("classes").insert({
       department_id: department.id, name: name.trim(),
-      teacher_name: teacher.trim() || null, sort_order: classes.length,
+      ...teacherFields(teacher), sort_order: classes.length,
     }));
     setName(""); setTeacher("");
   }
@@ -345,7 +380,7 @@ function ClassesManager({ department }: { department: Department }) {
     const name = editing.name.trim();
     if (!name) return setError("반 이름을 입력해 주세요.");
     const { error } = await supabase.from("classes")
-      .update({ name, teacher_name: editing.teacher.trim() || null }).eq("id", editing.id);
+      .update({ name, ...teacherFields(editing.teacher) }).eq("id", editing.id);
     if (error) {
       setError(error.message.includes("duplicate") ? "같은 이름의 반이 이미 있습니다." : error.message);
       return;
@@ -365,7 +400,7 @@ function ClassesManager({ department }: { department: Department }) {
       <h2>{department.name} 반 관리</h2>
       {classes.length === 0 ? <p className="muted">아직 반이 없습니다.</p> : (
         <table>
-          <thead><tr><th>순서</th><th>반 이름</th><th>담당 선생님</th><th></th></tr></thead>
+          <thead><tr><th>순서</th><th>반 이름</th><th>담임 교사</th><th></th></tr></thead>
           <tbody>
             {classes.map((c, i) => (
               <tr key={c.id}>
@@ -381,9 +416,7 @@ function ClassesManager({ department }: { department: Department }) {
                         onKeyDown={(e) => e.key === "Enter" && saveEdit()} />
                     </td>
                     <td>
-                      <input value={editing.teacher} aria-label="담당 선생님" placeholder="(없음)"
-                        onChange={(e) => setEditing({ ...editing, teacher: e.target.value })}
-                        onKeyDown={(e) => e.key === "Enter" && saveEdit()} />
+                      {teacherSelect(editing.teacher, (v) => setEditing({ ...editing, teacher: v }), "담임 교사")}
                     </td>
                     <td className="actions">
                       <button onClick={saveEdit}>저장</button>
@@ -393,10 +426,10 @@ function ClassesManager({ department }: { department: Department }) {
                 ) : (
                   <>
                     <td>{c.name}</td>
-                    <td>{c.teacher_name ?? <span className="muted">-</span>}</td>
+                    <td>{teacherLabel(c)}</td>
                     <td className="actions">
                       <button className="secondary"
-                        onClick={() => setEditing({ id: c.id, name: c.name, teacher: c.teacher_name ?? "" })}>수정</button>
+                        onClick={() => setEditing({ id: c.id, name: c.name, teacher: c.teacher_user_id ?? "" })}>수정</button>
                       <button className="danger" onClick={() => remove(c)}>삭제</button>
                     </td>
                   </>
@@ -408,9 +441,13 @@ function ClassesManager({ department }: { department: Department }) {
       )}
       <form onSubmit={add} className="row-form">
         <input placeholder="반 이름 (예: 1반)" value={name} onChange={(e) => setName(e.target.value)} />
-        <input placeholder="담당 선생님 (선택)" value={teacher} onChange={(e) => setTeacher(e.target.value)} />
+        {teacherSelect(teacher, setTeacher, "새 반 담임 교사")}
         <button type="submit">반 추가</button>
       </form>
+      <p className="muted small">
+        교사 계정은 <b>담임으로 지정된 반의 학생만</b> 보고 출석을 체크할 수 있습니다. 새친구는 서기·교역자가 관리합니다.
+        {teachers.length === 0 && " 이 부서에 교사 계정이 없으면 먼저 계정 관리에서 만들어 주세요."}
+      </p>
       {error && <p className="error">{error}</p>}
     </section>
   );

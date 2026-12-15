@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
+import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import { studentLabels } from "@/lib/names";
 import { addWeeks, lastSunday, recentSundays, sundayLabel } from "@/lib/date";
@@ -12,6 +13,7 @@ type Mark = { present: boolean; talent: string };
 
 export default function AttendancePage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
+  const { canManage, loading: meLoading } = useMe();
   // 날짜는 브라우저에서 정한다 (서버에서 미리 만든 화면의 날짜가 남지 않도록)
   const [date, setDate] = useState<string | null>(null);
   const [sundays, setSundays] = useState<string[]>([]);
@@ -38,14 +40,19 @@ export default function AttendancePage() {
           </span>
         )}
       </div>
-      {loading || !date ? <p>불러오는 중...</p> : selected && (
-        <AttendanceSheet key={`${selected.id}-${date}`} department={selected} date={date} />
+      {loading || meLoading || !date ? <p>불러오는 중...</p> : selected && (
+        <AttendanceSheet key={`${selected.id}-${date}`} department={selected} date={date}
+          canManage={canManage(selected.id)} />
       )}
     </>
   );
 }
 
-function AttendanceSheet({ department, date }: { department: Department; date: string }) {
+/**
+ * canManage: 관리자·교역자·서기 → 부서 전체, 새친구 추가, '모임 없음' 설정
+ * 그 외(교사)  → 담임 반 학생만 (DB 가 담임 반 학생만 돌려주고, 다른 학생 기록도 막음)
+ */
+function AttendanceSheet({ department, date, canManage }: { department: Department; date: string; canManage: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -115,12 +122,8 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
   async function save() {
     setStatus("saving");
     setError(null);
-    const sv = await supabase.from("services")
-      .upsert({ department_id: department.id, date, is_held: !notHeld },
-        { onConflict: "department_id,date" })
-      .select().single();
-    if (sv.error) { setError(sv.error.message); setStatus("dirty"); return; }
-    const serviceId = (sv.data as Service).id;
+    const serviceId = await ensureService();
+    if (serviceId == null) { setStatus("dirty"); return; }
 
     const presentIds = notHeld ? [] : students.filter((s) => marks[s.id]?.present).map((s) => s.id);
     if (presentIds.length > 0) {
@@ -137,6 +140,30 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
     const d = await del;
     if (d.error) { setError(d.error.message); setStatus("dirty"); return; }
     setStatus("saved");
+  }
+
+  /** 이 주일의 모임 기록을 찾거나 만든다. 교사는 '모임 있음'으로 새로 만들기만 가능 */
+  async function ensureService(): Promise<number | null> {
+    if (canManage) {
+      const sv = await supabase.from("services")
+        .upsert({ department_id: department.id, date, is_held: !notHeld }, { onConflict: "department_id,date" })
+        .select().single();
+      if (sv.error) { setError(sv.error.message); return null; }
+      return (sv.data as Service).id;
+    }
+    const find = () => supabase.from("services").select("id")
+      .eq("department_id", department.id).eq("date", date).maybeSingle();
+    const found = await find();
+    if (found.error) { setError(found.error.message); return null; }
+    if (found.data) return found.data.id as number;
+    const ins = await supabase.from("services")
+      .insert({ department_id: department.id, date, is_held: true }).select("id").single();
+    if (!ins.error) return ins.data.id as number;
+    // 같은 순간 다른 선생님이 먼저 만들었으면 그것을 사용
+    const again = await find();
+    if (again.data) return again.data.id as number;
+    setError(ins.error.message);
+    return null;
   }
 
   async function addVisitor(e: React.FormEvent) {
@@ -172,7 +199,7 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
       list: members.filter((s) => !classes.some((c) => c.id === s.class_id)),
     },
     { key: "visitor", title: "새친구 / 방문자", list: students.filter((s) => s.member_type === "visitor") },
-  ].filter((g) => g.list.length > 0 || g.key === "visitor");
+  ].filter((g) => g.list.length > 0 || (g.key === "visitor" && canManage)); // 새친구 칸은 관리자·교역자·서기만
 
   const presentCount = students.filter((s) => marks[s.id]?.present).length;
   const memberPresent = members.filter((s) => marks[s.id]?.present).length;
@@ -183,12 +210,17 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
     <>
       <div className="toolbar">
         <strong>{sundayLabel(date)}</strong>
-        <label className="inline">
-          <input type="checkbox" checked={notHeld}
-            onChange={(e) => { setNotHeld(e.target.checked); setStatus("dirty"); }} />
-          이 날은 모임 없음 (출석률 계산에서 제외)
-        </label>
+        {canManage ? (
+          <label className="inline">
+            <input type="checkbox" checked={notHeld}
+              onChange={(e) => { setNotHeld(e.target.checked); setStatus("dirty"); }} />
+            이 날은 모임 없음 (출석률 계산에서 제외)
+          </label>
+        ) : notHeld && <span className="muted">이 날은 모임 없음으로 정해져 있습니다.</span>}
       </div>
+      {!canManage && classes.length === 0 && (
+        <p className="notice">담임으로 지정된 반이 없습니다. 서기나 교역자에게 반 담임 지정을 요청해 주세요.</p>
+      )}
 
       {/* 저장 막대: 화면 위쪽 오른쪽에 붙어 있음 (아래로 내려도 보임) */}
       <div className="save-bar">
@@ -245,7 +277,7 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
               );
             })}
           </ul>
-          {g.key === "visitor" && (
+          {g.key === "visitor" && canManage && (
             <form onSubmit={addVisitor} className="inline">
               <input placeholder="새친구 이름" value={visitorName}
                 onChange={(e) => setVisitorName(e.target.value)} />
