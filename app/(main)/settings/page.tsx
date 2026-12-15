@@ -7,7 +7,7 @@ import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import AccountBulkImport from "@/components/AccountBulkImport";
-import { adminResetPassword, adminUpdateAccount, createAccount, deleteAccount, resetPassword, updateMyName } from "@/app/actions/accounts";
+import { adminResetPassword, adminSetPassword, adminUpdateAccount, createAccount, deleteAccount, resetPassword, updateMyName } from "@/app/actions/accounts";
 import { LOGIN_ID_RULE, NAME_CHANGED_EVENT, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
 import { afterSelfEdit } from "@/lib/selfEdit";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
@@ -428,6 +428,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
+  const [pwTarget, setPwTarget] = useState<Staff | null>(null); // 비밀번호 직접 지정 대상
   // 수정 중인 계정 (관리자만). role 이 null 이면 이름만 수정
   const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string; role: StaffRole | "admin" | null } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -471,6 +472,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
   /** 관리자: 무작위 비밀번호로 초기화 (결과를 한 번만 보여줌) */
   async function onResetRandom(a: Staff) {
     if (!confirm(`${a.name}(${a.login_id})의 비밀번호를 새 무작위 비밀번호로 초기화할까요?`)) return;
+    setPwTarget(null);
     const res = await adminResetPassword(a.user_id);
     setResetInfo(res.ok ? { name: a.name, loginId: a.login_id, password: res.password } : null);
     setMsg(res.ok ? null : { ok: false, text: res.error });
@@ -552,6 +554,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
               {canEdit(a) && (
                 <>
                   <button className="secondary" onClick={() => onResetRandom(a)} title="무작위 비밀번호로 초기화">비밀번호 초기화</button>
+                  <button className="secondary" onClick={() => { setResetInfo(null); setPwTarget(a); }} title="관리자가 정한 비밀번호로 지정">비밀번호 지정</button>
                   <button className="danger" onClick={() => onDelete(a)}>삭제</button>
                 </>
               )}
@@ -602,31 +605,10 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
       ) : (
         <p className="muted small">새 계정 만들기와 삭제는 관리자만 할 수 있습니다. 필요하면 관리자에게 요청해 주세요.</p>
       )}
-      {resetInfo && (
-        <div className="notice">
-          <p>
-            🔒 <strong>{resetInfo.name}</strong>(<code>{resetInfo.loginId}</code>)의 새 비밀번호:{" "}
-            <code className="big-code">{resetInfo.password}</code>
-          </p>
-          <p className="small">이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하고, 로그인 후 설정 → 계정 관리 → 내 계정에서 바로 바꾸도록 안내해 주세요.</p>
-          <div className="actions">
-            <button className="secondary" onClick={() => navigator.clipboard?.writeText(resetInfo.password)}>복사</button>
-            <button className="secondary" onClick={() => setResetInfo(null)}>확인 (숨기기)</button>
-          </div>
-        </div>
-      )}
-      {resetInfo && (
-        <div className="notice">
-          <p>
-            🔒 <strong>{resetInfo.name}</strong>(<code>{resetInfo.loginId}</code>)의 새 비밀번호:{" "}
-            <code className="big-code">{resetInfo.password}</code>
-          </p>
-          <p className="small">이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하고, 로그인 후 설정 → 계정 관리 → 내 계정에서 바로 바꾸도록 안내해 주세요.</p>
-          <div className="actions">
-            <button className="secondary" onClick={() => navigator.clipboard?.writeText(resetInfo.password)}>복사</button>
-            <button className="secondary" onClick={() => setResetInfo(null)}>확인 (숨기기)</button>
-          </div>
-        </div>
+      {resetInfo && <PasswordNotice info={resetInfo} onClose={() => setResetInfo(null)} />}
+      {pwTarget && (
+        <SetPasswordPanel target={pwTarget} onClose={() => setPwTarget(null)}
+          onDone={(t) => { setPwTarget(null); setMsg({ ok: true, text: `${t}의 비밀번호를 지정했습니다. 본인에게 직접 전달해 주세요.` }); }} />
       )}
       {msg && <p className={msg.ok ? "success" : "error"}>{msg.text}</p>}
     </section>
@@ -643,6 +625,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
+  const [pwTarget, setPwTarget] = useState<Staff | null>(null); // 비밀번호 직접 지정 대상
   const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ loginId: "", name: "", password: "", role: "teacher" as StaffRole | "admin", departmentId: "" });
@@ -691,6 +674,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
 
   async function onResetRandom(a: Staff) {
     if (!confirm(`${a.name}(${a.login_id})의 비밀번호를 새 무작위 비밀번호로 초기화할까요?`)) return;
+    setPwTarget(null);
     const res = await adminResetPassword(a.user_id);
     setResetInfo(res.ok ? { name: a.name, loginId: a.login_id, password: res.password } : null);
     setMsg(res.ok ? null : { ok: false, text: res.error });
@@ -764,6 +748,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
                         {!isSelf && (
                           <>
                             <button className="secondary" onClick={() => onResetRandom(a)}>비밀번호 초기화</button>
+                            <button className="secondary" onClick={() => { setResetInfo(null); setPwTarget(a); }}>비밀번호 지정</button>
                             <button className="danger" onClick={() => onDelete(a)}>삭제</button>
                           </>
                         )}
@@ -809,20 +794,70 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
         </>
       )}
 
-      {resetInfo && (
-        <div className="notice">
-          <p>
-            🔒 <strong>{resetInfo.name}</strong>(<code>{resetInfo.loginId}</code>)의 새 비밀번호:{" "}
-            <code className="big-code">{resetInfo.password}</code>
-          </p>
-          <p className="small">이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하고, 로그인 후 바로 바꾸도록 안내해 주세요.</p>
-          <div className="actions">
-            <button className="secondary" onClick={() => navigator.clipboard?.writeText(resetInfo.password)}>복사</button>
-            <button className="secondary" onClick={() => setResetInfo(null)}>확인 (숨기기)</button>
-          </div>
-        </div>
+      {resetInfo && <PasswordNotice info={resetInfo} onClose={() => setResetInfo(null)} />}
+      {pwTarget && (
+        <SetPasswordPanel target={pwTarget} onClose={() => setPwTarget(null)}
+          onDone={(t) => { setPwTarget(null); setMsg({ ok: true, text: `${t}의 비밀번호를 지정했습니다. 본인에게 직접 전달해 주세요.` }); }} />
       )}
       {msg && <p className={msg.ok ? "success" : "error"}>{msg.text}</p>}
     </section>
+  );
+}
+
+/* ---------------- 비밀번호 안내 / 지정 (관리자) ---------------- */
+
+/** 무작위 초기화한 비밀번호를 한 번만 보여 줌 */
+function PasswordNotice({ info, onClose }: { info: { name: string; loginId: string; password: string }; onClose: () => void }) {
+  return (
+    <div className="notice">
+      <p>
+        🔒 <strong>{info.name}</strong>(<code>{info.loginId}</code>)의 새 비밀번호:{" "}
+        <code className="big-code">{info.password}</code>
+      </p>
+      <p className="small">이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하고, 로그인 후 설정 → 내 정보 수정에서 바로 바꾸도록 안내해 주세요.</p>
+      <div className="actions">
+        <button className="secondary" onClick={() => navigator.clipboard?.writeText(info.password)}>복사</button>
+        <button className="secondary" onClick={onClose}>확인 (숨기기)</button>
+      </div>
+    </div>
+  );
+}
+
+/** 관리자가 다른 계정의 비밀번호를 직접 정함 */
+function SetPasswordPanel({ target, onClose, onDone }: { target: Staff; onClose: () => void; onDone: (label: string) => void }) {
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const label = `${target.name}(${target.login_id})`;
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (pw !== pw2) return setError("두 비밀번호가 서로 다릅니다.");
+    const err = validatePassword(pw);
+    if (err) return setError(err);
+    setBusy(true);
+    const res = await adminSetPassword(target.user_id, pw);
+    setBusy(false);
+    if (!res.ok) return setError(res.error);
+    onDone(label);
+  }
+
+  return (
+    <div className="notice">
+      <div className="card-head">
+        <p>🔒 <strong>{label}</strong>의 비밀번호 지정</p>
+        <button type="button" className="close-x" onClick={onClose} aria-label="닫기" title="닫기">×</button>
+      </div>
+      <form className="row-form" onSubmit={onSubmit}>
+        <input type="password" placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={pw}
+          autoComplete="new-password" autoFocus onChange={(e) => setPw(e.target.value)} required />
+        <input type="password" placeholder="새 비밀번호 확인" value={pw2}
+          autoComplete="new-password" onChange={(e) => setPw2(e.target.value)} required />
+        <button type="submit" disabled={busy}>{busy ? "저장 중..." : "지정"}</button>
+      </form>
+      <p className="small">지정한 비밀번호는 본인에게 직접 전달하고, 로그인 후 설정 → 내 정보 수정에서 바꾸도록 안내해 주세요.</p>
+      {error && <p className="error">{error}</p>}
+    </div>
   );
 }
