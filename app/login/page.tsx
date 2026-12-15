@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import PasswordInput from "@/components/PasswordInput";
 import { IDLE_TIMEOUT_MINUTES, loginIdToEmail, markActivity } from "@/lib/auth";
 
 export default function LoginPage() {
@@ -12,6 +13,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("reason") === "idle") {
@@ -40,6 +42,8 @@ export default function LoginPage() {
     setBusy(false);
     if (error) {
       setError(loginErrorMessage(error));
+      // 입력한 비밀번호는 그대로 두고, 고치기 쉽게 비밀번호 칸으로 이동
+      passwordRef.current?.focus();
       return;
     }
     markActivity(); // 자동 로그아웃 타이머 시작
@@ -62,8 +66,8 @@ export default function LoginPage() {
         </label>
         <label>
           비밀번호
-          <input
-            type="password"
+          <PasswordInput
+            ref={passwordRef}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
