@@ -6,6 +6,8 @@ import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import { studentLabels } from "@/lib/names";
+import { isLongAbsent, loadAbsences, type Absence } from "@/lib/absence";
+import AbsenceBadge from "@/components/AbsenceBadge";
 import { addWeeks, lastSunday, recentSundays, sundayLabel } from "@/lib/date";
 import type { ClassRow, Department, Service, Student } from "@/lib/types";
 
@@ -61,6 +63,11 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
   const [visitorName, setVisitorName] = useState("");
   const [status, setStatus] = useState<"loading" | "ready" | "saving" | "saved" | "dirty">("loading");
   const [error, setError] = useState<string | null>(null);
+  // 이 주일 전까지의 연속 결석 (장기 결석 표시용)
+  const [absences, setAbsences] = useState<Map<number, Absence>>(new Map());
+  useEffect(() => {
+    loadAbsences(supabase, [department.id], addWeeks(date, -1)).then(setAbsences, () => {});
+  }, [supabase, department.id, date]);
 
   const defaultTalent = String(department.default_talent);
 
@@ -202,9 +209,13 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
   ].filter((g) => g.list.length > 0 || (g.key === "visitor" && canManage)); // 새친구 칸은 관리자·교역자·서기만
 
   const presentCount = students.filter((s) => marks[s.id]?.present).length;
-  const memberPresent = members.filter((s) => marks[s.id]?.present).length;
-  const visitorPresent = presentCount - memberPresent;
-  const rate = members.length ? Math.round((memberPresent / members.length) * 100) : 0;
+  // 재적: 장기 결석자는 재적 인원에서 제외 (해제되면 다시 포함)
+  const enrolled = members.filter((s) => !isLongAbsent(absences.get(s.id)));
+  const longAbsent = members.filter((s) => isLongAbsent(absences.get(s.id)));
+  const memberPresent = enrolled.filter((s) => marks[s.id]?.present).length;
+  const longAbsentPresent = longAbsent.filter((s) => marks[s.id]?.present).length;
+  const visitorPresent = presentCount - memberPresent - longAbsentPresent;
+  const rate = enrolled.length ? Math.round((memberPresent / enrolled.length) * 100) : 0;
 
   return (
     <>
@@ -241,8 +252,14 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
           </div>
           <div>
             <span className="label">재적 출석</span>
-            <span className="value">{memberPresent}<small> / {members.length}명 ({rate}%)</small></span>
+            <span className="value">{memberPresent}<small> / {enrolled.length}명 ({rate}%)</small></span>
           </div>
+          {longAbsent.length > 0 && (
+            <div>
+              <span className="label">장기 결석자</span>
+              <span className="value">{longAbsentPresent}<small> / {longAbsent.length}명 출석</small></span>
+            </div>
+          )}
           <div>
             <span className="label">새친구/방문자</span>
             <span className="value">{visitorPresent}<small>명</small></span>
@@ -267,6 +284,7 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
                     <input type="checkbox" checked={!!m?.present}
                       onChange={(e) => update(s.id, { present: e.target.checked })} />
                     {labels.get(s.id) ?? s.name}
+                    <AbsenceBadge a={absences.get(s.id)} />
                   </label>
                   {department.uses_talent && (
                     <input type="number" min={0} className="talent" disabled={!m?.present}

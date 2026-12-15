@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import type { Department } from "@/lib/types";
+import { lastSunday } from "@/lib/date";
+import { isLongAbsent, loadAbsences } from "@/lib/absence";
 
 interface RosterRow { class_id: number; class_name: string; teacher_name: string | null; enrolled_count: number }
 interface CountRow { date: string; class_id: number | null; class_name: string; present_count: number }
@@ -36,8 +38,15 @@ function HeadcountTable({ department, year }: { department: Department; year: nu
   const [dates, setDates] = useState<string[]>([]);
   const [counts, setCounts] = useState<CountRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [longByClass, setLongByClass] = useState<Map<number, number>>(new Map()); // 반별 장기 결석 인원
 
   const load = useCallback(async () => {
+    // 재적에서 장기 결석자 제외 (현재 기준)
+    loadAbsences(supabase, [department.id], lastSunday()).then((abs) => {
+      const m = new Map<number, number>();
+      for (const a of abs.values()) if (isLongAbsent(a) && a.classId != null) m.set(a.classId, (m.get(a.classId) ?? 0) + 1);
+      setLongByClass(m);
+    }, () => {});
     const from = `${year}-01-01`, to = `${year}-12-31`;
     const [r, sv, c] = await Promise.all([
       supabase.from("class_roster").select("*").eq("department_id", department.id)
@@ -63,7 +72,8 @@ function HeadcountTable({ department, year }: { department: Department; year: nu
     counts.find((c) => c.date === date && c.class_id === classId && (name == null || c.class_name === name))
       ?.present_count ?? 0;
   const total = (date: string) => counts.filter((c) => c.date === date).reduce((a, c) => a + c.present_count, 0);
-  const enrolledTotal = roster.reduce((a, r) => a + r.enrolled_count, 0);
+  const enrolledOf = (r: RosterRow) => Math.max(0, r.enrolled_count - (longByClass.get(r.class_id) ?? 0));
+  const enrolledTotal = roster.reduce((a, r) => a + enrolledOf(r), 0);
 
   // 월별 묶음 (표 머리글)
   const months: { month: number; span: number }[] = [];
@@ -91,7 +101,7 @@ function HeadcountTable({ department, year }: { department: Department; year: nu
           {roster.map((r) => (
             <tr key={r.class_id}>
               <td>{r.class_name}</td>
-              <td className="num">{r.enrolled_count}</td>
+              <td className="num">{enrolledOf(r)}</td>
               {dates.map((d) => <td key={d} className="num">{count(d, r.class_id) || ""}</td>)}
             </tr>
           ))}
@@ -112,6 +122,7 @@ function HeadcountTable({ department, year }: { department: Department; year: nu
           </tr>
         </tbody>
       </table>
+      <p className="muted small" style={{ padding: "0 .6rem" }}>재적은 현재 기준이며 장기 결석자(12주 연속 결석)는 뺐습니다.</p>
     </div>
   );
 }

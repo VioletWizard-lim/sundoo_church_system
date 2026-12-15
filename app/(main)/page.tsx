@@ -7,6 +7,9 @@ import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import { addWeeks, lastSunday, sundayLabel } from "@/lib/date";
 import { ROLE_LABEL, type Department } from "@/lib/types";
+import { isLongAbsent, loadAbsences } from "@/lib/absence";
+import DepartmentSelect from "@/components/DepartmentSelect";
+import ClassBoard from "@/components/ClassBoard";
 
 const WEEKS = 8; // 최근 몇 주를 보여줄지
 
@@ -21,7 +24,8 @@ interface Week { present: number; members: number; visitors: number; entered: bo
 export default function HomePage() {
   const router = useRouter();
   const deps = useDepartments();
-  const { me, memberships, isAdmin, loading: meLoading } = useMe();
+  const { me, memberships, isAdmin, canManage, loading: meLoading } = useMe();
+  const [boardDeptId, setBoardDeptId] = useState<number | null>(null); // 반별 현황에서 보는 부서
   const supabase = useMemo(() => createClient(), []);
 
   const [sundays, setSundays] = useState<string[]>([]); // 최신순
@@ -51,6 +55,13 @@ export default function HomePage() {
       if (err) setError(err.message);
       const m = new Map<number, number>();
       for (const s of st.data ?? []) m.set(s.department_id, (m.get(s.department_id) ?? 0) + 1);
+      // 재적에서 장기 결석자 제외 (계산에 실패하면 그대로)
+      try {
+        const abs = await loadAbsences(supabase, ids, latest);
+        for (const a of abs.values()) {
+          if (isLongAbsent(a) && a.departmentId != null) m.set(a.departmentId, Math.max(0, (m.get(a.departmentId) ?? 0) - 1));
+        }
+      } catch { /* 장기 결석 계산 실패 시 전체 재적 사용 */ }
       setEnrolled(m);
       setCounts((ca.data ?? []) as CountRow[]);
       setServices(sv.data ?? []);
@@ -90,6 +101,8 @@ export default function HomePage() {
     return m ? ROLE_LABEL[m.role] : null;
   };
   const totalEnrolled = [...enrolled.values()].reduce((a, n) => a + n, 0);
+  const managed = deps.departments.filter((d) => canManage(d.id));
+  const boardDept = managed.find((d) => d.id === boardDeptId) ?? managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
 
   return (
     <>
@@ -118,6 +131,19 @@ export default function HomePage() {
             onClick={() => openAttendance(d)} />
         ))}
       </div>
+
+      {/* 관리자·교역자·서기: 담당 부서의 반별 출석 현황 */}
+      {managed.length > 0 && boardDept && (
+        <>
+          {managed.length > 1 && (
+            <div className="toolbar">
+              <strong>반별 출석 현황</strong>
+              <DepartmentSelect departments={managed} selected={boardDept} onChange={setBoardDeptId} />
+            </div>
+          )}
+          <ClassBoard key={boardDept.id} department={boardDept} latest={latest} />
+        </>
+      )}
 
       {deps.departments.length > 0 && (
         <section className="card">

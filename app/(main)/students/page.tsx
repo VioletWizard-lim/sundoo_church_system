@@ -6,14 +6,16 @@ import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import BulkImport from "@/components/BulkImport";
-import { toYmd } from "@/lib/date";
+import { lastSunday, toYmd } from "@/lib/date";
+import { isLongAbsent, loadAbsences, type Absence } from "@/lib/absence";
+import AbsenceBadge from "@/components/AbsenceBadge";
 import type { ClassRow, Department, Student, StudentSummary } from "@/lib/types";
 
 /** 한 페이지에 보여 줄 학생 수 */
 const PAGE_SIZE = 20;
 
-/** 반 필터 값: 'all' 전체, 'none' 반 미배정, 'visitor' 새친구, 숫자는 반 id */
-type ClassFilter = "all" | "none" | "visitor" | number;
+/** 반 필터 값: 'all' 전체, 'none' 반 미배정, 'visitor' 새친구, 'absent' 장기 결석, 숫자는 반 id */
+type ClassFilter = "all" | "none" | "visitor" | "absent" | number;
 
 export default function StudentsPage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
@@ -59,8 +61,11 @@ function StudentList({ department, canManage }: { department: Department; canMan
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [absences, setAbsences] = useState<Map<number, Absence>>(new Map());
 
   const load = useCallback(async () => {
+    // 장기 결석 계산 (실패해도 명부는 보이게)
+    loadAbsences(supabase, [department.id], lastSunday()).then(setAbsences, () => setAbsences(new Map()));
     const [s, c] = await Promise.all([
       supabase.from("student_summary").select("*").eq("department_id", department.id).order("name"),
       supabase.from("classes").select("*").eq("department_id", department.id).order("sort_order").order("id"),
@@ -122,6 +127,7 @@ function StudentList({ department, canManage }: { department: Department; canMan
 
   const matchClass = (r: StudentSummary, f: ClassFilter) =>
     f === "all" ? true
+      : f === "absent" ? isLongAbsent(absences.get(r.id))
       : f === "visitor" ? r.member_type === "visitor"
       : f === "none" ? r.member_type !== "visitor" && r.class_id == null
       : r.member_type !== "visitor" && r.class_id === f;
@@ -141,6 +147,7 @@ function StudentList({ department, canManage }: { department: Department; canMan
     ...classes.map((c) => ({ value: c.id as ClassFilter, label: c.name })),
     ...(countOf("none") > 0 ? [{ value: "none" as const, label: "반 미배정" }] : []),
     ...(countOf("visitor") > 0 ? [{ value: "visitor" as const, label: "새친구" }] : []),
+    ...(countOf("absent") > 0 ? [{ value: "absent" as const, label: "장기 결석" }] : []),
   ];
 
   // 수정 버튼을 누르면 위쪽 입력 칸으로 이동
@@ -247,6 +254,7 @@ function StudentList({ department, canManage }: { department: Department; canMan
                 <td>
                   {r.name}
                   {(nameCount.get(r.name) ?? 0) > 1 && <span className="badge" title="같은 이름의 학생이 있습니다">동명이인</span>}
+                  <AbsenceBadge a={r.is_active ? absences.get(r.id) : undefined} />
                 </td>
                 {/* 수정 버튼은 가로로 밀지 않아도 보이게 이름 바로 옆에 */}
                 <td className="actions">
