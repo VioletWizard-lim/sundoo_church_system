@@ -15,7 +15,7 @@ type Mark = { present: boolean; talent: string };
 
 export default function AttendancePage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
-  const { canManage, loading: meLoading } = useMe();
+  const { me, canManage, isPastorOf, loading: meLoading } = useMe();
   // 날짜는 브라우저에서 정한다 (서버에서 미리 만든 화면의 날짜가 남지 않도록)
   const [date, setDate] = useState<string | null>(null);
   const [sundays, setSundays] = useState<string[]>([]);
@@ -44,7 +44,7 @@ export default function AttendancePage() {
       </div>
       {loading || meLoading || !date ? <p>불러오는 중...</p> : selected && (
         <AttendanceSheet key={`${selected.id}-${date}`} department={selected} date={date}
-          canManage={canManage(selected.id)} />
+          canManage={canManage(selected.id)} myUserId={me?.user_id ?? null} isPastor={isPastorOf(selected.id)} />
       )}
     </>
   );
@@ -54,7 +54,11 @@ export default function AttendancePage() {
  * canManage: 관리자·교역자·서기 → 부서 전체, 새친구 추가, '모임 없음' 설정
  * 그 외(교사)  → 담임 반 학생만 (DB 가 담임 반 학생만 돌려주고, 다른 학생 기록도 막음)
  */
-function AttendanceSheet({ department, date, canManage }: { department: Department; date: string; canManage: boolean }) {
+function AttendanceSheet({ department, date, canManage, myUserId, isPastor }: {
+  department: Department; date: string; canManage: boolean;
+  myUserId: string | null; // 담임 반 학생의 결석 사유를 쓸 수 있는지 판단용
+  isPastor: boolean;        // 교역자: 결석 사유를 읽기만
+}) {
   const supabase = useMemo(() => createClient(), []);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -65,6 +69,9 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
   const [error, setError] = useState<string | null>(null);
   // 이 주일 전까지의 연속 결석 (장기 결석 표시용)
   const [absences, setAbsences] = useState<Map<number, Absence>>(new Map());
+  // 결석 사유 (담임 작성, 담임·교역자만 보임). saved: DB 에 저장된 값, reasons: 화면의 값
+  const [reasons, setReasons] = useState<Record<number, string>>({});
+  const [savedReasons, setSavedReasons] = useState<Record<number, string>>({});
   useEffect(() => {
     loadAbsences(supabase, [department.id], addWeeks(date, -1)).then(setAbsences, () => {});
   }, [supabase, department.id, date]);
@@ -99,6 +106,14 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
       if (a.error) { setError(a.error.message); return; }
       for (const row of a.data) attended[row.student_id] = row.talent;
     }
+    // 결석 사유: DB 가 담임 반(교사) 또는 부서 전체(교역자)만 돌려주고, 나머지는 빈 목록
+    const rs: Record<number, string> = {};
+    if (service) {
+      const r = await supabase.from("absence_reasons").select("student_id, reason").eq("service_id", service.id);
+      if (!r.error) for (const row of r.data) rs[row.student_id] = row.reason;
+    }
+    setReasons(rs);
+    setSavedReasons(rs);
 
     const list = (s.data ?? []) as Student[];
     const next: Record<number, Mark> = {};
@@ -146,7 +161,37 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
     if (presentIds.length > 0) del = del.not("student_id", "in", `(${presentIds.join(",")})`);
     const d = await del;
     if (d.error) { setError(d.error.message); setStatus("dirty"); return; }
+    if (!(await saveReasons(serviceId))) { setStatus("dirty"); return; }
     setStatus("saved");
+  }
+
+  /** 내가 담임인 반 학생인가 (결석 사유 작성 가능) */
+  const isMyStudent = (st: Student) =>
+    !!myUserId && st.member_type === "member" && classes.find((c) => c.id === st.class_id)?.teacher_user_id === myUserId;
+
+  /** 결석 사유 저장: 담임 반 학생만. 출석했거나 비운 사유는 지운다 */
+  async function saveReasons(serviceId: number): Promise<boolean> {
+    const mine = students.filter(isMyStudent);
+    const upserts = mine
+      .filter((st) => !marks[st.id]?.present && !notHeld && (reasons[st.id] ?? "").trim())
+      .filter((st) => reasons[st.id].trim() !== savedReasons[st.id])
+      .map((st) => ({ student_id: st.id, service_id: serviceId, reason: reasons[st.id].trim().slice(0, 500), written_by: myUserId! }));
+    const removes = mine
+      .filter((st) => savedReasons[st.id] && (marks[st.id]?.present || notHeld || !(reasons[st.id] ?? "").trim()))
+      .map((st) => st.id);
+    if (upserts.length) {
+      const up = await supabase.from("absence_reasons").upsert(upserts, { onConflict: "student_id,service_id" });
+      if (up.error) { setError(`결석 사유 저장 실패: ${up.error.message}`); return false; }
+    }
+    if (removes.length) {
+      const del = await supabase.from("absence_reasons").delete().eq("service_id", serviceId).in("student_id", removes);
+      if (del.error) { setError(`결석 사유 저장 실패: ${del.error.message}`); return false; }
+    }
+    const next: Record<number, string> = { ...savedReasons };
+    for (const u of upserts) next[u.student_id] = u.reason;
+    for (const id of removes) delete next[id];
+    setSavedReasons(next);
+    return true;
   }
 
   /** 이 주일의 모임 기록을 찾거나 만든다. 교사는 '모임 있음'으로 새로 만들기만 가능 */
@@ -290,6 +335,15 @@ function AttendanceSheet({ department, date, canManage }: { department: Departme
                     <input type="number" min={0} className="talent" disabled={!m?.present}
                       value={m?.talent ?? ""} aria-label={`${labels.get(s.id) ?? s.name} 달란트`}
                       onChange={(e) => update(s.id, { talent: e.target.value })} />
+                  )}
+                  {/* 결석 사유: 담임은 입력, 교역자는 읽기만 */}
+                  {!m?.present && isMyStudent(s) && (
+                    <input className="reason" placeholder="결석 사유 (담임·교역자만 보임)" maxLength={500}
+                      value={reasons[s.id] ?? ""} aria-label={`${labels.get(s.id) ?? s.name} 결석 사유`}
+                      onChange={(e) => { setReasons((r) => ({ ...r, [s.id]: e.target.value })); setStatus("dirty"); }} />
+                  )}
+                  {!m?.present && !isMyStudent(s) && isPastor && savedReasons[s.id] && (
+                    <div className="reason-view">사유: {savedReasons[s.id]}</div>
                   )}
                 </li>
               );

@@ -19,6 +19,7 @@
 - 장기 결석: 모임이 있던 주일 기준 **12주 연속 결석**이면 장기 결석으로 표시하고 재적 인원에서 뺍니다.
   장기 결석 중 다시 출석한 날부터 **8주 안에 4번 이상** 출석하면 해제되어 다시 재적에 포함됩니다.
   그 반의 출석이 한 명도 입력되지 않은 주는 세지 않습니다. (규칙: `lib/absence.ts`)
+- 결석 사유·학생 메모: 담임 교사가 출석 체크(결석한 학생 옆)와 학생 명부(메모)에 적고, **담임과 그 부서 교역자만** 볼 수 있습니다. 관리자·서기는 볼 수 없습니다.
 - 담임 지정: 설정 → 각 부서 관리 → 반의 **수정**에서 담임 교사 계정을 고릅니다 (반마다 1명).
 - 비밀번호: 본인은 설정 → 내 정보 수정에서 직접 변경, 관리자는 다른 사람의 비밀번호를 무작위로 초기화하거나 직접 지정할 수 있습니다.
 
@@ -33,6 +34,7 @@
    - `supabase/migrations/003_pastor_role.sql`
    - `supabase/migrations/004_table_grants.sql`
    - `supabase/migrations/005_class_teachers.sql`
+   - `supabase/migrations/006_absence_notes.sql`
 2. Supabase > Authentication > Sign In / Providers 에서 **Allow new users to sign up 끄기**
 3. 첫 관리자 계정 만들기: `002_department_permissions.sql` 맨 아래 안내 참고
 4. `.env.example` 을 `.env.local` 로 복사하고 값 채우기

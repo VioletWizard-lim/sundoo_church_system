@@ -41,5 +41,9 @@ export function useMe() {
   // 반/학생/계정 관리: 관리자, 교역자, 서기
   const canManage = (departmentId: number | undefined | null) => rankIn(departmentId) >= ROLE_RANK.secretary;
 
-  return { me, memberships, loading, error, canManage, rankIn, isAdmin: !!me?.is_admin };
+  // 이 부서의 교역자인가 (결석 사유·학생 메모 열람용. 관리자도 아니면 false)
+  const isPastorOf = (departmentId: number | undefined | null) =>
+    memberships.some((m) => m.department_id === departmentId && m.role === "pastor");
+
+  return { me, memberships, loading, error, canManage, rankIn, isPastorOf, isAdmin: !!me?.is_admin };
 }

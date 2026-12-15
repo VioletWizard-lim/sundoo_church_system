@@ -10,6 +10,7 @@ import { ROLE_LABEL, type Department } from "@/lib/types";
 import { isLongAbsent, loadAbsences } from "@/lib/absence";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import ClassBoard from "@/components/ClassBoard";
+import AbsenceReasonsCard from "@/components/AbsenceReasonsCard";
 
 const WEEKS = 8; // 최근 몇 주를 보여줄지
 
@@ -24,7 +25,7 @@ interface Week { present: number; members: number; visitors: number; entered: bo
 export default function HomePage() {
   const router = useRouter();
   const deps = useDepartments();
-  const { me, memberships, isAdmin, canManage, loading: meLoading } = useMe();
+  const { me, memberships, isAdmin, canManage, isPastorOf, loading: meLoading } = useMe();
   const [boardDeptId, setBoardDeptId] = useState<number | null>(null); // 반별 현황에서 보는 부서
   const supabase = useMemo(() => createClient(), []);
 
@@ -142,6 +143,8 @@ export default function HomePage() {
             </div>
           )}
           <ClassBoard key={boardDept.id} department={boardDept} latest={latest} />
+          {/* 결석 사유: 교역자만 */}
+          {isPastorOf(boardDept.id) && <AbsenceReasonsCard key={`r${boardDept.id}`} department={boardDept} latest={latest} />}
         </>
       )}
 

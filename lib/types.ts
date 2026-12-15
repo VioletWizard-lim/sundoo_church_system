@@ -70,3 +70,23 @@ export const ROLE_LABEL: Record<StaffRole, string> = { pastor: "교역자", secr
 
 /** 역할 서열: 자기보다 낮은 역할의 계정만 만들고 관리할 수 있다 (관리자는 전부) */
 export const ROLE_RANK: Record<StaffRole, number> = { pastor: 3, secretary: 2, teacher: 1 };
+
+/** 주일별 결석 사유 (담임 작성, 담임·교역자만 열람) */
+export interface AbsenceReason {
+  id: number;
+  student_id: number;
+  service_id: number;
+  reason: string;
+  written_by: string;
+  updated_at: string;
+}
+
+/** 학생 메모 (담임 작성, 담임·교역자만 열람) */
+export interface StudentNote {
+  id: number;
+  student_id: number;
+  note: string;
+  written_by: string;
+  created_at: string;
+  updated_at: string;
+}

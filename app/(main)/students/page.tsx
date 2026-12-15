@@ -6,6 +6,7 @@ import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import BulkImport from "@/components/BulkImport";
+import StudentNotes from "@/components/StudentNotes";
 import { lastSunday, toYmd } from "@/lib/date";
 import { isLongAbsent, loadAbsences, type Absence } from "@/lib/absence";
 import AbsenceBadge from "@/components/AbsenceBadge";
@@ -19,7 +20,7 @@ type ClassFilter = "all" | "none" | "visitor" | "absent" | number;
 
 export default function StudentsPage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
-  const { canManage, loading: meLoading } = useMe();
+  const { me, canManage, isPastorOf, loading: meLoading } = useMe();
 
   return (
     <>
@@ -28,7 +29,8 @@ export default function StudentsPage() {
         <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
       </div>
       {loading || meLoading ? <p>불러오는 중...</p> : selected && (
-        <StudentList key={selected.id} department={selected} canManage={canManage(selected.id)} />
+        <StudentList key={selected.id} department={selected} canManage={canManage(selected.id)}
+          myUserId={me?.user_id ?? null} isPastor={isPastorOf(selected.id)} />
       )}
     </>
   );
@@ -48,7 +50,11 @@ function toForm(r: StudentSummary): FormState {
   ) as FormState;
 }
 
-function StudentList({ department, canManage }: { department: Department; canManage: boolean }) {
+function StudentList({ department, canManage, myUserId, isPastor }: {
+  department: Department; canManage: boolean;
+  myUserId: string | null; // 담임 반 학생이면 메모 작성 가능
+  isPastor: boolean;        // 교역자: 메모·결석 사유 읽기
+}) {
   const supabase = useMemo(() => createClient(), []);
   const [rows, setRows] = useState<StudentSummary[]>([]);
   const [classes, setClasses] = useState<ClassRow[]>([]);
@@ -57,6 +63,8 @@ function StudentList({ department, canManage }: { department: Department; canMan
   const [classFilter, setClassFilter] = useState<ClassFilter>("all");
   const [page, setPage] = useState(1);
   const formRef = useRef<HTMLFormElement>(null);
+  const notesRef = useRef<HTMLDivElement>(null);
+  const [notesFor, setNotesFor] = useState<StudentSummary | null>(null); // 메모를 보고 있는 학생
   const [editing, setEditing] = useState<{ id: number | null; form: FormState } | null>(null);
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -151,7 +159,19 @@ function StudentList({ department, canManage }: { department: Department; canMan
   ];
 
   // 수정 버튼을 누르면 위쪽 입력 칸으로 이동
+  /** 내가 담임인 반 학생인가 */
+  const isMyStudent = (r: StudentSummary) =>
+    !!myUserId && r.member_type === "member" && classes.find((c) => c.id === r.class_id)?.teacher_user_id === myUserId;
+
+  function openNotes(r: StudentSummary) {
+    setEditing(null);
+    setImporting(false);
+    setNotesFor(r);
+    requestAnimationFrame(() => notesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
   function startEdit(r: StudentSummary) {
+    setNotesFor(null);
     setImporting(false);
     setEditing({ id: r.id, form: toForm(r) });
     requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -179,6 +199,13 @@ function StudentList({ department, canManage }: { department: Department; canMan
         <BulkImport department={department} classes={classes} existing={rows}
           onClose={() => setImporting(false)}
           onDone={(n) => { setImporting(false); setNotice(`학생 ${n}명을 등록했습니다.`); load(); }} />
+      )}
+
+      {notesFor && myUserId && (
+        <div ref={notesRef}>
+          <StudentNotes key={notesFor.id} studentId={notesFor.id} studentName={notesFor.name}
+            myUserId={myUserId} canWrite={isMyStudent(notesFor)} onClose={() => setNotesFor(null)} />
+        </div>
       )}
 
       {editing && (
@@ -259,6 +286,9 @@ function StudentList({ department, canManage }: { department: Department; canMan
                 {/* 수정 버튼은 가로로 밀지 않아도 보이게 이름 바로 옆에 */}
                 <td className="actions">
                   {canManage && <button className="secondary" onClick={() => startEdit(r)}>수정</button>}
+                  {(isMyStudent(r) || (isPastor && r.member_type === "member")) && (
+                    <button className="secondary" onClick={() => openNotes(r)} title="담임·교역자만 볼 수 있습니다">메모</button>
+                  )}
                   {department.uses_talent && <button className="secondary" onClick={() => adjustTalent(r)}>달란트 ±</button>}
                 </td>
                 <td>{r.gender ?? ""}</td>
