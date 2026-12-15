@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import AccountBulkImport from "@/components/AccountBulkImport";
 import { createAccount, deleteAccount, resetPassword } from "@/app/actions/accounts";
 import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
@@ -16,6 +17,8 @@ export default function SettingsPage() {
   const deps = useDepartments();
   const { me, memberships, isAdmin, canManage, rankIn, loading, error } = useMe();
   const [tab, setTab] = useState<TabKey | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [accountsVersion, setAccountsVersion] = useState(0); // 일괄 등록 후 계정 목록 새로고침용
 
   if (loading || deps.loading) return <p>불러오는 중...</p>;
   if (error) {
@@ -62,8 +65,15 @@ export default function SettingsPage() {
             <>
               <div className="toolbar">
                 <DepartmentSelect departments={managed} selected={accountDept} onChange={deps.setSelectedId} />
+                {isAdmin && !bulkOpen && (
+                  <button className="secondary" onClick={() => setBulkOpen(true)}>계정 일괄 등록</button>
+                )}
               </div>
-              <AccountsManager key={`a${accountDept.id}`} department={accountDept} me={me} isAdmin={isAdmin}
+              {isAdmin && bulkOpen && (
+                <AccountBulkImport departments={deps.departments}
+                  onDone={() => setAccountsVersion((v) => v + 1)} onClose={() => setBulkOpen(false)} />
+              )}
+              <AccountsManager key={`a${accountDept.id}-${accountsVersion}`} department={accountDept} me={me} isAdmin={isAdmin}
                 myRank={rankIn(accountDept.id)} />
             </>
           )}

@@ -8,6 +8,8 @@ export const LOGIN_EMAIL_DOMAIN = "sundoo.local";
 export const LOGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_.-]{2,29}$/;
 export const LOGIN_ID_RULE = "영문 소문자/숫자로 시작, 3~30자 (영문 소문자, 숫자, _ . - 사용 가능)";
 export const PASSWORD_MIN_LENGTH = 10;
+/** 계정 일괄 등록 한 번에 최대 인원 */
+export const MAX_BULK_ACCOUNTS = 100;
 
 export function loginIdToEmail(loginId: string): string {
   return `${loginId.trim().toLowerCase()}@${LOGIN_EMAIL_DOMAIN}`;
