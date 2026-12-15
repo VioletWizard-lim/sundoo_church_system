@@ -7,11 +7,12 @@ import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import AccountBulkImport from "@/components/AccountBulkImport";
 import { adminResetPassword, adminUpdateAccount, createAccount, deleteAccount, resetPassword, updateMyName } from "@/app/actions/accounts";
-import { LOGIN_ID_RULE, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
+import { LOGIN_ID_RULE, NAME_CHANGED_EVENT, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
+import { afterSelfEdit } from "@/lib/selfEdit";
 import { ROLE_LABEL, ROLE_RANK, type ClassRow, type Department, type DepartmentStaff, type Staff, type StaffRole } from "@/lib/types";
 
 /** 탭: 계정 관리 / 부서 관리(관리자) / 각 부서 관리(목록에서 부서 선택) */
-type TabKey = "accounts" | "departments" | "department";
+type TabKey = "accounts" | "password" | "departments" | "department";
 
 export default function SettingsPage() {
   const deps = useDepartments();
@@ -39,6 +40,7 @@ export default function SettingsPage() {
   const managed = deps.departments.filter((d) => canManage(d.id));
   const tabs: { key: TabKey; label: string }[] = [
     { key: "accounts", label: "계정 관리" },
+    { key: "password", label: "비밀번호 변경" },
     ...(isAdmin ? [{ key: "departments" as const, label: "부서 관리" }] : []),
     ...(managed.length > 0 ? [{ key: "department" as const, label: "각 부서 관리" }] : []),
   ];
@@ -85,6 +87,8 @@ export default function SettingsPage() {
           )}
         </>
       )}
+
+      {current === "password" && <PasswordChange me={me} />}
 
       {current === "departments" && isAdmin && (
         <DepartmentsAdmin departments={deps.departments} onChange={deps.reload} />
@@ -139,6 +143,34 @@ function MyAccount({ me, roles }: { me: Staff; roles: string }) {
   const [name, setName] = useState(me.name); // 화면에 보이는 내 이름
   const [nameInput, setNameInput] = useState(me.name);
   const [nameMsg, setNameMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  return (
+    <section className="card">
+      <h2>내 계정</h2>
+      <p>
+        {name} (아이디: <code>{me.login_id}</code>) · {roles || "담당 부서 없음"}
+      </p>
+      <h3>이름 변경</h3>
+      <form className="row-form" onSubmit={async (e) => {
+        e.preventDefault();
+        const res = await updateMyName(nameInput);
+        if (res.ok) {
+          setName(nameInput.trim());
+          window.dispatchEvent(new CustomEvent(NAME_CHANGED_EVENT, { detail: nameInput.trim() }));
+        }
+        setNameMsg(res.ok ? { ok: true, text: "이름을 바꿨습니다." } : { ok: false, text: res.error });
+      }}>
+        <input value={nameInput} aria-label="이름" maxLength={30} onChange={(e) => setNameInput(e.target.value)} required />
+        <button type="submit" disabled={nameInput.trim() === name || !nameInput.trim()}>이름 변경</button>
+      </form>
+      {nameMsg && <p className={nameMsg.ok ? "success" : "error"}>{nameMsg.text}</p>}
+      <p className="muted">비밀번호는 위쪽 <b>비밀번호 변경</b> 탭에서 바꿀 수 있습니다.</p>
+    </section>
+  );
+}
+
+/** 본인 비밀번호 변경 (현재 비밀번호 확인 후) */
+function PasswordChange({ me }: { me: Staff }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -170,22 +202,8 @@ function MyAccount({ me, roles }: { me: Staff; roles: string }) {
 
   return (
     <section className="card">
-      <h2>내 계정</h2>
-      <p>
-        {name} (아이디: <code>{me.login_id}</code>) · {roles || "담당 부서 없음"}
-      </p>
-      <h3>이름 변경</h3>
-      <form className="row-form" onSubmit={async (e) => {
-        e.preventDefault();
-        const res = await updateMyName(nameInput);
-        if (res.ok) setName(nameInput.trim());
-        setNameMsg(res.ok ? { ok: true, text: "이름을 바꿨습니다." } : { ok: false, text: res.error });
-      }}>
-        <input value={nameInput} aria-label="이름" maxLength={30} onChange={(e) => setNameInput(e.target.value)} required />
-        <button type="submit" disabled={nameInput.trim() === name || !nameInput.trim()}>이름 변경</button>
-      </form>
-      {nameMsg && <p className={nameMsg.ok ? "success" : "error"}>{nameMsg.text}</p>}
-      <h3>비밀번호 변경</h3>
+      <h2>비밀번호 변경</h2>
+      <p className="muted">아이디: <code>{me.login_id}</code></p>
       <form onSubmit={onSubmit} className="row-form">
         <input type="password" placeholder="현재 비밀번호" value={current} autoComplete="current-password"
           onChange={(e) => setCurrent(e.target.value)} required />
@@ -399,7 +417,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
   const [busy, setBusy] = useState(false);
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
   // 수정 중인 계정 (관리자만). role 이 null 이면 이름만 수정
-  const [editRow, setEditRow] = useState<{ userId: string; name: string; role: StaffRole | "admin" | null } | null>(null);
+  const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string; role: StaffRole | "admin" | null } | null>(null);
 
   const load = useCallback(async () => {
     const { data: links } = await supabase.from("department_staff").select("*").eq("department_id", department.id);
@@ -460,9 +478,10 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
   async function saveEdit() {
     if (!editRow) return;
     const res = await adminUpdateAccount(editRow.userId, {
-      name: editRow.name, role: editRow.role, departmentId: department.id,
+      name: editRow.name, loginId: editRow.loginId, role: editRow.role, departmentId: department.id,
     });
     if (!res.ok) return setMsg({ ok: false, text: res.error });
+    if (editRow.userId === me.user_id && afterSelfEdit(me, editRow)) return;
     setMsg({ ok: true, text: "계정 정보를 바꿨습니다." });
     setEditRow(null);
     load();
@@ -482,7 +501,13 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
               onKeyDown={(e) => e.key === "Enter" && saveEdit()} />
           ) : a.name}
         </td>
-        <td><code>{a.login_id}</code></td>
+        <td>
+          {editing ? (
+            <input value={editRow.loginId} aria-label="아이디" size={12} autoCapitalize="none" spellCheck={false}
+              onChange={(e) => setEditRow({ ...editRow, loginId: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && saveEdit()} />
+          ) : <code>{a.login_id}</code>}
+        </td>
         <td>
           {editing && editRow.role !== null ? (
             <select value={editRow.role} aria-label="역할" disabled={isSelf}
@@ -506,6 +531,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
               <button className="secondary" onClick={() => setEditRow({
                 userId: a.user_id,
                 name: a.name,
+                loginId: a.login_id,
                 role: inDept && !isSelf ? (a.is_admin ? "admin" : (a as Account).role) : null,
               })}>수정</button>
               {canEdit(a) && (
@@ -602,7 +628,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
-  const [editRow, setEditRow] = useState<{ userId: string; name: string } | null>(null);
+  const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string } | null>(null);
   const [form, setForm] = useState({ loginId: "", name: "", password: "", role: "teacher" as StaffRole | "admin", departmentId: "" });
   const [busy, setBusy] = useState(false);
 
@@ -635,11 +661,12 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
 
   async function saveName() {
     if (!editRow) return;
-    const res = editRow.userId === me.user_id
-      ? await updateMyName(editRow.name)
-      : await adminUpdateAccount(editRow.userId, { name: editRow.name, role: null, departmentId: null });
+    const res = await adminUpdateAccount(editRow.userId, {
+      name: editRow.name, loginId: editRow.loginId, role: null, departmentId: null,
+    });
     if (!res.ok) return setMsg({ ok: false, text: res.error });
-    setMsg({ ok: true, text: "이름을 바꿨습니다." });
+    if (editRow.userId === me.user_id && afterSelfEdit(me, editRow)) return;
+    setMsg({ ok: true, text: "계정 정보를 바꿨습니다." });
     setEditRow(null);
     load();
   }
@@ -696,7 +723,13 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
                         onKeyDown={(e) => e.key === "Enter" && saveName()} />
                     ) : a.name}
                   </td>
-                  <td><code>{a.login_id}</code></td>
+                  <td>
+                    {editing ? (
+                      <input value={editRow.loginId} aria-label="아이디" size={12} autoCapitalize="none" spellCheck={false}
+                        onChange={(e) => setEditRow({ ...editRow, loginId: e.target.value })}
+                        onKeyDown={(e) => e.key === "Enter" && saveName()} />
+                    ) : <code>{a.login_id}</code>}
+                  </td>
                   <td className="wrap">
                     {[a.is_admin ? "관리자 (전체 부서)" : null, ...roles].filter(Boolean).join(", ") || <span className="muted">소속 없음</span>}
                   </td>
@@ -709,7 +742,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
                     ) : (
                       <>
                         <button className="secondary" title="역할은 부서를 골라서 바꿀 수 있습니다"
-                          onClick={() => setEditRow({ userId: a.user_id, name: a.name })}>이름 수정</button>
+                          onClick={() => setEditRow({ userId: a.user_id, name: a.name, loginId: a.login_id })}>수정</button>
                         {!isSelf && (
                           <>
                             <button className="secondary" onClick={() => onResetRandom(a)}>비밀번호 초기화</button>

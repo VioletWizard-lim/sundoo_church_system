@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { LAST_ACTIVITY_KEY } from "@/lib/auth";
+import { LAST_ACTIVITY_KEY, NAME_CHANGED_EVENT } from "@/lib/auth";
+import { useMe } from "@/lib/useMe";
 
 const LINKS = [
   { href: "/", label: "홈" },
@@ -16,6 +18,16 @@ const LINKS = [
 export default function Nav() {
   const pathname = usePathname();
   const router = useRouter();
+  const { me } = useMe();
+  const [name, setName] = useState<string | null>(null);
+
+  // 설정에서 이름을 바꾸면 새로고침 없이 바로 반영
+  useEffect(() => {
+    const onChange = (e: Event) => setName((e as CustomEvent<string>).detail);
+    window.addEventListener(NAME_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(NAME_CHANGED_EVENT, onChange);
+  }, []);
+  const shownName = name ?? me?.name;
 
   async function logout() {
     localStorage.removeItem(LAST_ACTIVITY_KEY);
@@ -32,6 +44,11 @@ export default function Nav() {
           {l.label}
         </Link>
       ))}
+      {shownName && (
+        <Link href="/settings" className="me" title="내 계정 설정">
+          {shownName} 님
+        </Link>
+      )}
       <button className="link logout" onClick={logout}>
         로그아웃
       </button>
