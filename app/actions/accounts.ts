@@ -188,7 +188,7 @@ export async function resetPassword(targetUserId: string, newPassword: string): 
   if (!caller) return DENIED;
   const pwError = validatePassword(String(newPassword ?? ""));
   if (pwError) return { ok: false, error: pwError };
-  // 비밀번호 직접 변경은 본인만. 관리자는 다른 사람 비밀번호를 '초기화'만 할 수 있다.
+  // 이 함수는 본인 변경용. 관리자가 다른 사람 비밀번호를 바꿀 때는 adminResetPassword / adminSetPassword
   if (targetUserId !== caller.userId) return DENIED;
   return setPassword(targetUserId, newPassword);
 }
@@ -199,10 +199,22 @@ export async function adminResetPassword(
 ): Promise<{ ok: true; password: string } | { ok: false; error: string }> {
   const caller = await getCaller();
   if (!caller?.isAdmin) return { ok: false, error: "권한이 없습니다." };
-  if (targetUserId === caller.userId) return { ok: false, error: "본인 비밀번호는 내 계정에서 바꿔 주세요." };
+  if (targetUserId === caller.userId) return { ok: false, error: "본인 비밀번호는 내 정보 수정에서 바꿔 주세요." };
   const password = generatePassword();
   const res = await setPassword(targetUserId, password);
   return res.ok ? { ok: true, password } : res;
+}
+
+/** 관리자 전용: 다른 계정의 비밀번호를 관리자가 정한 값으로 지정 */
+export async function adminSetPassword(targetUserId: string, newPassword: string): Promise<Result> {
+  const caller = await getCaller();
+  if (!caller?.isAdmin) return DENIED;
+  if (targetUserId === caller.userId) return { ok: false, error: "본인 비밀번호는 내 정보 수정에서 바꿔 주세요." };
+  const pwError = validatePassword(String(newPassword ?? ""));
+  if (pwError) return { ok: false, error: pwError };
+  const { data: target } = await createAdminClient().from("staff").select("user_id").eq("user_id", targetUserId).maybeSingle();
+  if (!target) return { ok: false, error: "계정을 찾을 수 없습니다." };
+  return setPassword(targetUserId, newPassword);
 }
 
 async function setPassword(userId: string, password: string): Promise<Result> {
@@ -328,10 +340,13 @@ export async function adminUpdateAccount(
 
   // 로그인은 '아이디@도메인' 이메일로 하므로 인증 계정의 이메일도 함께 변경
   if (newLoginId) {
+    const started = Date.now();
     const { error } = await admin.auth.admin.updateUserById(targetUserId, {
       email: loginIdToEmail(newLoginId),
       email_confirm: true,
     });
+    // 아이디 변경이 느린 원인 확인용 (개인정보 없이 소요 시간만 기록)
+    console.info(`[adminUpdateAccount] auth email update took ${Date.now() - started}ms`);
     if (error) {
       console.error("adminUpdateAccount email change failed", error);
       return { ok: false, error: "아이디를 바꾸지 못했습니다. 이미 사용 중일 수 있습니다." };
