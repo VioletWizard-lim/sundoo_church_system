@@ -104,7 +104,11 @@ export default function HomePage() {
 
       {isAdmin && deps.departments.length > 1 && (
         <StatCard title="전체" subtitle={`${deps.departments.length}개 부서`}
-          enrolled={totalEnrolled} now={week(null, latest)} before={week(null, prev)} highlight />
+          enrolled={totalEnrolled} now={week(null, latest)} before={week(null, prev)} highlight
+          progress={{
+            done: deps.departments.filter((d) => { const w = week(d.id, latest); return w.entered || !w.held; }).length,
+            total: deps.departments.length,
+          }} />
       )}
 
       <div className="dash-grid">
@@ -157,7 +161,7 @@ export default function HomePage() {
 }
 
 function StatCard({
-  title, subtitle, enrolled, now, before, onClick, highlight,
+  title, subtitle, enrolled, now, before, onClick, highlight, progress,
 }: {
   title: string;
   subtitle?: string;
@@ -166,6 +170,7 @@ function StatCard({
   before: Week;
   onClick?: () => void;
   highlight?: boolean;
+  progress?: { done: number; total: number }; // 전체 카드: 입력을 마친 부서 수
 }) {
   const rate = enrolled ? Math.round((now.members / enrolled) * 100) : 0;
   const diff = now.present - before.present;
@@ -178,7 +183,10 @@ function StatCard({
       {!now.held ? (
         <p className="muted">이번 주는 모임 없음</p>
       ) : !now.entered ? (
-        <p><span className="badge required">미입력</span> <span className="muted small">이번 주 출석이 아직 입력되지 않았습니다</span></p>
+        <>
+          <p><span className="badge required">미입력</span></p>
+          <div className="small muted">재적 {enrolled}명 · 이번 주 출석 입력 전</div>
+        </>
       ) : (
         <>
           <div className="dash-big">{now.present}<small>명 출석</small></div>
@@ -191,6 +199,11 @@ function StatCard({
             </div>
           )}
         </>
+      )}
+      {progress && (
+        <div className="small muted">
+          출석 입력 완료 {progress.done}/{progress.total}개 부서
+        </div>
       )}
     </>
   );
