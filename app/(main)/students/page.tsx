@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
@@ -8,6 +8,12 @@ import DepartmentSelect from "@/components/DepartmentSelect";
 import BulkImport from "@/components/BulkImport";
 import { toYmd } from "@/lib/date";
 import type { ClassRow, Department, Student, StudentSummary } from "@/lib/types";
+
+/** 한 페이지에 보여 줄 학생 수 */
+const PAGE_SIZE = 20;
+
+/** 반 필터 값: 'all' 전체, 'none' 반 미배정, 'visitor' 새친구, 숫자는 반 id */
+type ClassFilter = "all" | "none" | "visitor" | number;
 
 export default function StudentsPage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
@@ -46,6 +52,9 @@ function StudentList({ department, canManage }: { department: Department; canMan
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [showInactive, setShowInactive] = useState(false);
   const [search, setSearch] = useState("");
+  const [classFilter, setClassFilter] = useState<ClassFilter>("all");
+  const [page, setPage] = useState(1);
+  const formRef = useRef<HTMLFormElement>(null);
   const [editing, setEditing] = useState<{ id: number | null; form: FormState } | null>(null);
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -111,10 +120,35 @@ function StudentList({ department, canManage }: { department: Department; canMan
   const nameCount = new Map<string, number>();
   for (const r of rows) nameCount.set(r.name, (nameCount.get(r.name) ?? 0) + 1);
 
-  const filtered = rows.filter((r) => (showInactive || r.is_active) && r.name.includes(search.trim()));
+  const matchClass = (r: StudentSummary, f: ClassFilter) =>
+    f === "all" ? true
+      : f === "visitor" ? r.member_type === "visitor"
+      : f === "none" ? r.member_type !== "visitor" && r.class_id == null
+      : r.member_type !== "visitor" && r.class_id === f;
+  const visible = rows.filter((r) => (showInactive || r.is_active) && r.name.includes(search.trim()));
+  const countOf = (f: ClassFilter) => visible.filter((r) => matchClass(r, f)).length;
+  const filtered = visible.filter((r) => matchClass(r, classFilter));
   const classOrder = (r: StudentSummary) =>
     r.member_type === "visitor" ? 1e9 : classes.findIndex((c) => c.id === r.class_id) + (r.class_id ? 0 : 1e8);
   filtered.sort((a, b) => classOrder(a) - classOrder(b) || a.name.localeCompare(b.name));
+
+  // 페이지 나누기
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const filterOptions: { value: ClassFilter; label: string }[] = [
+    { value: "all", label: "전체" },
+    ...classes.map((c) => ({ value: c.id as ClassFilter, label: c.name })),
+    ...(countOf("none") > 0 ? [{ value: "none" as const, label: "반 미배정" }] : []),
+    ...(countOf("visitor") > 0 ? [{ value: "visitor" as const, label: "새친구" }] : []),
+  ];
+
+  // 수정 버튼을 누르면 위쪽 입력 칸으로 이동
+  function startEdit(r: StudentSummary) {
+    setImporting(false);
+    setEditing({ id: r.id, form: toForm(r) });
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setEditing((ed) => ed && { ...ed, form: { ...ed.form, [k]: v } });
@@ -123,9 +157,9 @@ function StudentList({ department, canManage }: { department: Department; canMan
   return (
     <>
       <div className="toolbar">
-        <input placeholder="이름 검색" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder="이름 검색" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <label className="inline">
-          <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+          <input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }} />
           재적 아닌 학생도 보기
         </label>
         {canManage && <button onClick={() => { setImporting(false); setEditing({ id: null, form: { ...EMPTY_FORM } }); }}>학생 추가</button>}
@@ -141,7 +175,7 @@ function StudentList({ department, canManage }: { department: Department; canMan
       )}
 
       {editing && (
-        <form onSubmit={save} className="card grid-form">
+        <form ref={formRef} onSubmit={save} className="card grid-form">
           <div className="card-head">
             <h2>{editing.id == null ? "학생 추가" : "학생 정보 수정"}</h2>
             <button type="button" className="close-x" onClick={() => setEditing(null)} aria-label="닫기" title="닫기">×</button>
@@ -186,44 +220,67 @@ function StudentList({ department, canManage }: { department: Department; canMan
         </form>
       )}
 
+      <div className="chips" role="tablist" aria-label="반 선택">
+        {filterOptions.map((o) => (
+          <button key={String(o.value)} role="tab" aria-selected={classFilter === o.value}
+            className={classFilter === o.value ? "chip active" : "chip"}
+            onClick={() => { setClassFilter(o.value); setPage(1); }}>
+            {o.label} <span className="chip-count">{countOf(o.value)}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="table-wrap">
-        <table>
+        <table className="roster">
           <thead>
             <tr>
-              <th>반</th><th>이름</th><th>성별</th><th>생년월일</th><th>학교</th>
-              <th>연락처</th><th>부모 연락처</th><th>주소</th>
+              <th>반</th><th>이름</th><th></th><th>성별</th><th>생년월일</th><th>학교</th>
+              <th>연락처</th><th>주소</th>
               {department.uses_talent && <th>총 달란트</th>}
-              <th>출석률</th><th></th>
+              <th>출석률</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r) => (
+            {pageRows.map((r) => (
               <tr key={r.id} className={r.is_active ? "" : "inactive"}>
                 <td>{r.member_type === "visitor" ? "새친구" : (r.class_name ?? "-")}</td>
                 <td>
                   {r.name}
                   {(nameCount.get(r.name) ?? 0) > 1 && <span className="badge" title="같은 이름의 학생이 있습니다">동명이인</span>}
                 </td>
+                {/* 수정 버튼은 가로로 밀지 않아도 보이게 이름 바로 옆에 */}
+                <td className="actions">
+                  {canManage && <button className="secondary" onClick={() => startEdit(r)}>수정</button>}
+                  {department.uses_talent && <button className="secondary" onClick={() => adjustTalent(r)}>달란트 ±</button>}
+                </td>
                 <td>{r.gender ?? ""}</td>
                 <td>{r.birth_date ?? ""}</td>
                 <td>{r.school ?? ""}</td>
-                <td>{r.phone ?? ""}</td>
-                <td>{r.parent_phone ?? ""}</td>
-                <td>{r.address ?? ""}</td>
+                <td className="phones">
+                  {r.phone && <div>{r.phone}</div>}
+                  {r.parent_phone && <div className="muted small">부모 {r.parent_phone}</div>}
+                </td>
+                <td className="wrap address">{r.address ?? ""}</td>
                 {department.uses_talent && <td className="num">{r.total_talents ?? 0}</td>}
                 <td className="num">{r.attendance_rate != null ? `${r.attendance_rate}%` : "-"}</td>
-                <td className="actions">
-                  {department.uses_talent && <button className="secondary" onClick={() => adjustTalent(r)}>달란트 ±</button>}
-                  {canManage && (
-                    <button className="secondary" onClick={() => setEditing({ id: r.id, form: toForm(r) })}>수정</button>
-                  )}
-                </td>
               </tr>
             ))}
             {filtered.length === 0 && <tr><td colSpan={11} className="muted">학생이 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>
+
+      {pageCount > 1 && (
+        <nav className="pager" aria-label="페이지">
+          <button className="secondary" disabled={curPage === 1} onClick={() => setPage(curPage - 1)}>◀ 이전</button>
+          {Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
+            <button key={n} className={n === curPage ? "" : "secondary"} aria-current={n === curPage ? "page" : undefined}
+              onClick={() => setPage(n)}>{n}</button>
+          ))}
+          <button className="secondary" disabled={curPage === pageCount} onClick={() => setPage(curPage + 1)}>다음 ▶</button>
+          <span className="muted small">{filtered.length}명 중 {(curPage - 1) * PAGE_SIZE + 1}–{Math.min(curPage * PAGE_SIZE, filtered.length)}</span>
+        </nav>
+      )}
     </>
   );
 }
