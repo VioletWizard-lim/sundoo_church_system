@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "선두교회 주일학교 출석 시스템",
     short_name: "선두 출석",
     description: "선두교회 주일학교 출석과 달란트 관리",
-    start_url: "/attendance",
+    start_url: "/",
     display: "standalone",
     background_color: "#f6f7f9",
     theme_color: "#2f6fdb",

@@ -1,5 +1,203 @@
-import { redirect } from "next/navigation";
+"use client";
 
-export default function Home() {
-  redirect("/attendance");
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { useDepartments } from "@/lib/useDepartments";
+import { useMe } from "@/lib/useMe";
+import { addWeeks, lastSunday, sundayLabel } from "@/lib/date";
+import { ROLE_LABEL, type Department } from "@/lib/types";
+
+const WEEKS = 8; // 최근 몇 주를 보여줄지
+
+interface CountRow { department_id: number; date: string; class_name: string; present_count: number }
+interface Week { present: number; members: number; visitors: number; entered: boolean; held: boolean }
+
+/**
+ * 홈: 출석 현황
+ * - 관리자: 모든 부서 + 전체 합계
+ * - 교역자/서기/교사: 담당 부서만 (DB 권한 규칙이 담당 부서 데이터만 돌려줌)
+ */
+export default function HomePage() {
+  const router = useRouter();
+  const deps = useDepartments();
+  const { me, memberships, isAdmin, loading: meLoading } = useMe();
+  const supabase = useMemo(() => createClient(), []);
+
+  const [sundays, setSundays] = useState<string[]>([]); // 최신순
+  const [enrolled, setEnrolled] = useState<Map<number, number>>(new Map());
+  const [counts, setCounts] = useState<CountRow[]>([]);
+  const [services, setServices] = useState<{ department_id: number; date: string; is_held: boolean }[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (deps.loading) return;
+    const latest = lastSunday();
+    const weeks = Array.from({ length: WEEKS }, (_, i) => addWeeks(latest, -i));
+    const ids = deps.departments.map((d) => d.id);
+    (async () => {
+      if (ids.length === 0) { setSundays(weeks); setLoaded(true); return; }
+      const from = weeks.at(-1)!;
+      const [st, ca, sv] = await Promise.all([
+        supabase.from("students").select("department_id").in("department_id", ids)
+          .eq("is_active", true).eq("member_type", "member"),
+        supabase.from("class_attendance").select("department_id, date, class_name, present_count")
+          .in("department_id", ids).gte("date", from).lte("date", latest),
+        supabase.from("services").select("department_id, date, is_held")
+          .in("department_id", ids).gte("date", from).lte("date", latest),
+      ]);
+      const err = st.error ?? ca.error ?? sv.error;
+      if (err) setError(err.message);
+      const m = new Map<number, number>();
+      for (const s of st.data ?? []) m.set(s.department_id, (m.get(s.department_id) ?? 0) + 1);
+      setEnrolled(m);
+      setCounts((ca.data ?? []) as CountRow[]);
+      setServices(sv.data ?? []);
+      setSundays(weeks);
+      setLoaded(true);
+    })();
+  }, [deps.loading, deps.departments, supabase]);
+
+  function week(departmentId: number | null, date: string): Week {
+    const inDept = (r: { department_id: number }) => departmentId == null || r.department_id === departmentId;
+    const rows = counts.filter((c) => inDept(c) && c.date === date);
+    const visitors = rows.filter((r) => r.class_name === "새친구/방문자").reduce((a, r) => a + r.present_count, 0);
+    const present = rows.reduce((a, r) => a + r.present_count, 0);
+    const svs = services.filter((s) => inDept(s) && s.date === date);
+    return {
+      present,
+      visitors,
+      members: present - visitors,
+      entered: svs.length > 0,
+      held: svs.length === 0 || svs.some((s) => s.is_held),
+    };
+  }
+
+  function openAttendance(d: Department) {
+    deps.setSelectedId(d.id);
+    router.push("/attendance");
+  }
+
+  if (meLoading || deps.loading || !loaded) return <p>불러오는 중...</p>;
+  if (!me) return <p className="notice">이 계정에는 아직 권한이 없습니다. 관리자에게 문의해 주세요.</p>;
+  if (error) return <p className="error">출석 현황을 불러오지 못했습니다: {error}</p>;
+
+  const latest = sundays[0];
+  const prev = sundays[1];
+  const roleOf = (id: number) => {
+    const m = memberships.find((x) => x.department_id === id);
+    return m ? ROLE_LABEL[m.role] : null;
+  };
+  const totalEnrolled = [...enrolled.values()].reduce((a, n) => a + n, 0);
+
+  return (
+    <>
+      <div className="toolbar">
+        <h1>출석 현황</h1>
+        <span className="muted">{sundayLabel(latest)} 기준 · {isAdmin ? "전체 부서" : "담당 부서"}</span>
+      </div>
+
+      {deps.departments.length === 0 && (
+        <p className="notice">담당 부서가 없습니다. {isAdmin ? "설정 → 부서 관리에서 부서를 만들어 주세요." : "관리자에게 문의해 주세요."}</p>
+      )}
+
+      {isAdmin && deps.departments.length > 1 && (
+        <StatCard title="전체" subtitle={`${deps.departments.length}개 부서`}
+          enrolled={totalEnrolled} now={week(null, latest)} before={week(null, prev)} highlight />
+      )}
+
+      <div className="dash-grid">
+        {deps.departments.map((d) => (
+          <StatCard key={d.id} title={d.name} subtitle={roleOf(d.id) ? `내 역할: ${roleOf(d.id)}` : undefined}
+            enrolled={enrolled.get(d.id) ?? 0} now={week(d.id, latest)} before={week(d.id, prev)}
+            onClick={() => openAttendance(d)} />
+        ))}
+      </div>
+
+      {deps.departments.length > 0 && (
+        <section className="card">
+          <h2>최근 {WEEKS}주 출석 인원</h2>
+          <div className="table-wrap">
+            <table className="headcount">
+              <thead>
+                <tr>
+                  <th>부서</th><th>재적</th>
+                  {[...sundays].reverse().map((s) => (
+                    <th key={s} title={sundayLabel(s)}>{Number(s.slice(5, 7))}/{Number(s.slice(8))}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {deps.departments.map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.name}</td>
+                    <td className="num">{enrolled.get(d.id) ?? 0}</td>
+                    {[...sundays].reverse().map((s) => {
+                      const w = week(d.id, s);
+                      return <td key={s} className="num">{!w.held ? "쉼" : w.entered ? w.present : <span className="muted">-</span>}</td>;
+                    })}
+                  </tr>
+                ))}
+                {isAdmin && deps.departments.length > 1 && (
+                  <tr className="total">
+                    <td>전체</td>
+                    <td className="num">{totalEnrolled}</td>
+                    {[...sundays].reverse().map((s) => <td key={s} className="num">{week(null, s).present}</td>)}
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">- 는 아직 출석을 입력하지 않은 주, 쉼은 모임이 없던 주입니다. 출석 인원에는 새친구/방문자가 포함됩니다.</p>
+        </section>
+      )}
+    </>
+  );
+}
+
+function StatCard({
+  title, subtitle, enrolled, now, before, onClick, highlight,
+}: {
+  title: string;
+  subtitle?: string;
+  enrolled: number;
+  now: Week;
+  before: Week;
+  onClick?: () => void;
+  highlight?: boolean;
+}) {
+  const rate = enrolled ? Math.round((now.members / enrolled) * 100) : 0;
+  const diff = now.present - before.present;
+  const body = (
+    <>
+      <div className="dash-head">
+        <strong>{title}</strong>
+        {subtitle && <span className="muted small">{subtitle}</span>}
+      </div>
+      {!now.held ? (
+        <p className="muted">이번 주는 모임 없음</p>
+      ) : !now.entered ? (
+        <p><span className="badge required">미입력</span> <span className="muted small">이번 주 출석이 아직 입력되지 않았습니다</span></p>
+      ) : (
+        <>
+          <div className="dash-big">{now.present}<small>명 출석</small></div>
+          <div className="small">
+            재적 출석 {now.members}/{enrolled}명 ({rate}%) · 새친구 {now.visitors}명
+          </div>
+          {before.entered && (
+            <div className={`small ${diff > 0 ? "success" : diff < 0 ? "error" : "muted"}`}>
+              지난주 대비 {diff > 0 ? `▲ ${diff}` : diff < 0 ? `▼ ${-diff}` : "변동 없음"}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className={`card dash-card${highlight ? " highlight" : ""}`} onClick={onClick}
+      title="눌러서 출석 체크로 이동">{body}</button>
+  ) : (
+    <div className={`card dash-card${highlight ? " highlight" : ""}`}>{body}</div>
+  );
 }
