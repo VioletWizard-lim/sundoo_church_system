@@ -14,7 +14,10 @@ export function useMe() {
   useEffect(() => {
     const supabase = createClient();
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      // 화면 표시용이므로 브라우저에 저장된 세션을 바로 사용 (네트워크 요청 없음)
+      // 실제 권한은 DB(RLS)가 확인한다
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) { setLoading(false); return; }
       const [s, m] = await Promise.all([
         supabase.from("staff").select("*").eq("user_id", user.id).maybeSingle(),

@@ -154,6 +154,7 @@ export default function BulkImport({
         </li>
         <li>
           엑셀이나 구글 시트로 열어 한 줄에 학생 한 명씩 작성합니다. 머리글(첫 줄)은 지우지 마세요.
+          <div className="scroll-x">
           <table className="field-guide">
             <thead><tr><th>항목</th><th>입력</th><th>예시</th><th>참고</th></tr></thead>
             <tbody>
@@ -171,6 +172,7 @@ export default function BulkImport({
               ))}
             </tbody>
           </table>
+          </div>
           <p className="muted small">
             <span className="badge required">필수</span> 항목이 비어 있는 줄은 등록되지 않습니다.
             선택 항목은 비워도 됩니다. 한 번에 최대 {MAX_ROWS}명까지 등록할 수 있습니다.
