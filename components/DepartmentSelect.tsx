@@ -7,10 +7,15 @@ export default function DepartmentSelect({
   departments,
   selected,
   onChange,
+  allSelected,
+  onSelectAll,
 }: {
   departments: Department[];
   selected: Department | null;
   onChange: (id: number) => void;
+  /** 주면 맨 위에 '전체' 항목이 생김 */
+  onSelectAll?: () => void;
+  allSelected?: boolean;
 }) {
   if (departments.length === 0) {
     return (
@@ -22,7 +27,9 @@ export default function DepartmentSelect({
   return (
     <label className="inline">
       부서
-      <select value={selected?.id ?? ""} onChange={(e) => onChange(Number(e.target.value))}>
+      <select value={allSelected ? "all" : (selected?.id ?? "")}
+        onChange={(e) => (e.target.value === "all" ? onSelectAll?.() : onChange(Number(e.target.value)))}>
+        {onSelectAll && <option value="all">전체</option>}
         {departments.map((d) => (
           <option key={d.id} value={d.id}>
             {d.name}
