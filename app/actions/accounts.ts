@@ -253,3 +253,70 @@ export async function setDepartmentRole(
   }
   return { ok: true };
 }
+
+/* ---------------- 이름 / 역할 수정 ---------------- */
+
+function cleanName(name: unknown): string | null {
+  const n = String(name ?? "").trim();
+  return n && n.length <= 30 ? n : null;
+}
+
+/** 누구나: 본인 이름 변경 */
+export async function updateMyName(name: string): Promise<Result> {
+  const caller = await getCaller();
+  if (!caller) return DENIED;
+  const n = cleanName(name);
+  if (!n) return { ok: false, error: "이름을 1~30자로 입력해 주세요." };
+  const { error } = await createAdminClient().from("staff").update({ name: n }).eq("user_id", caller.userId);
+  if (error) {
+    console.error("updateMyName failed", error);
+    return { ok: false, error: "이름을 바꾸지 못했습니다." };
+  }
+  return { ok: true };
+}
+
+/**
+ * 관리자 전용: 다른 계정의 이름과 역할 변경
+ * - role 이 null 이면 이름만 변경
+ * - role 이 'admin' 이면 관리자로 지정 (모든 부서)
+ * - role 이 교역자/서기/교사면 해당 부서에서의 역할로 지정 (관리자였다면 관리자 해제)
+ */
+export async function adminUpdateAccount(
+  targetUserId: string,
+  input: { name: string; role: StaffRole | "admin" | null; departmentId: number | null },
+): Promise<Result> {
+  const caller = await getCaller();
+  if (!caller?.isAdmin) return DENIED;
+  const name = cleanName(input.name);
+  if (!name) return { ok: false, error: "이름을 1~30자로 입력해 주세요." };
+  const role = input.role;
+  if (role !== null && role !== "admin" && !isStaffRole(role)) return { ok: false, error: "역할이 올바르지 않습니다." };
+
+  const admin = createAdminClient();
+  const { data: target } = await admin.from("staff").select("is_admin").eq("user_id", targetUserId).maybeSingle();
+  if (!target) return { ok: false, error: "계정을 찾을 수 없습니다." };
+
+  const fail = (e: unknown) => {
+    console.error("adminUpdateAccount failed", e);
+    return { ok: false as const, error: "변경하지 못했습니다." };
+  };
+
+  if (role !== null && role !== "admin") {
+    const departmentId = Number(input.departmentId);
+    if (!Number.isInteger(departmentId)) return { ok: false, error: "부서를 선택해 주세요." };
+    // 본인의 관리자 권한은 스스로 해제할 수 없음 (관리자가 아무도 없게 되는 것 방지)
+    if (target.is_admin && targetUserId === caller.userId) {
+      return { ok: false, error: "본인의 관리자 권한은 해제할 수 없습니다. 다른 관리자에게 요청해 주세요." };
+    }
+    const { error } = await admin.from("department_staff")
+      .upsert({ user_id: targetUserId, department_id: departmentId, role }, { onConflict: "department_id,user_id" });
+    if (error) return fail(error);
+  }
+
+  const update: { name: string; is_admin?: boolean } = { name };
+  if (role === "admin") update.is_admin = true;
+  else if (role !== null) update.is_admin = false;
+  const { error } = await admin.from("staff").update(update).eq("user_id", targetUserId);
+  if (error) return fail(error);
+  return { ok: true };
+}
