@@ -36,3 +36,6 @@ export function markActivity() {
     // 저장소를 쓸 수 없는 환경이면 무시
   }
 }
+
+/** 내 이름이 바뀌었을 때 상단 메뉴에 알리는 브라우저 이벤트 이름 */
+export const NAME_CHANGED_EVENT = "sundoo:name-changed";

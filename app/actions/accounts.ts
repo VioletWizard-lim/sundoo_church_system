@@ -276,14 +276,15 @@ export async function updateMyName(name: string): Promise<Result> {
 }
 
 /**
- * 관리자 전용: 다른 계정의 이름과 역할 변경
- * - role 이 null 이면 이름만 변경
+ * 관리자 전용: 계정의 이름·아이디·역할 변경
+ * - loginId 를 주면 로그인 아이디도 변경 (로그인용 이메일도 함께 바뀜, 비밀번호는 그대로)
+ * - role 이 null 이면 역할은 그대로
  * - role 이 'admin' 이면 관리자로 지정 (모든 부서)
  * - role 이 교역자/서기/교사면 해당 부서에서의 역할로 지정 (관리자였다면 관리자 해제)
  */
 export async function adminUpdateAccount(
   targetUserId: string,
-  input: { name: string; role: StaffRole | "admin" | null; departmentId: number | null },
+  input: { name: string; loginId?: string; role: StaffRole | "admin" | null; departmentId: number | null },
 ): Promise<Result> {
   const caller = await getCaller();
   if (!caller?.isAdmin) return DENIED;
@@ -293,13 +294,25 @@ export async function adminUpdateAccount(
   if (role !== null && role !== "admin" && !isStaffRole(role)) return { ok: false, error: "역할이 올바르지 않습니다." };
 
   const admin = createAdminClient();
-  const { data: target } = await admin.from("staff").select("is_admin").eq("user_id", targetUserId).maybeSingle();
+  const { data: target } = await admin.from("staff").select("is_admin, login_id").eq("user_id", targetUserId).maybeSingle();
   if (!target) return { ok: false, error: "계정을 찾을 수 없습니다." };
 
   const fail = (e: unknown) => {
     console.error("adminUpdateAccount failed", e);
     return { ok: false as const, error: "변경하지 못했습니다." };
   };
+
+  // 아이디 변경 검사 (실제 변경은 아래에서)
+  let newLoginId: string | null = null;
+  if (input.loginId !== undefined) {
+    const id = String(input.loginId ?? "").trim().toLowerCase();
+    if (!LOGIN_ID_PATTERN.test(id)) return { ok: false, error: `아이디 형식: ${LOGIN_ID_RULE}` };
+    if (id !== target.login_id) {
+      const { data: taken } = await admin.from("staff").select("user_id").eq("login_id", id).maybeSingle();
+      if (taken) return { ok: false, error: "이미 사용 중인 아이디입니다." };
+      newLoginId = id;
+    }
+  }
 
   if (role !== null && role !== "admin") {
     const departmentId = Number(input.departmentId);
@@ -313,10 +326,29 @@ export async function adminUpdateAccount(
     if (error) return fail(error);
   }
 
-  const update: { name: string; is_admin?: boolean } = { name };
+  // 로그인은 '아이디@도메인' 이메일로 하므로 인증 계정의 이메일도 함께 변경
+  if (newLoginId) {
+    const { error } = await admin.auth.admin.updateUserById(targetUserId, {
+      email: loginIdToEmail(newLoginId),
+      email_confirm: true,
+    });
+    if (error) {
+      console.error("adminUpdateAccount email change failed", error);
+      return { ok: false, error: "아이디를 바꾸지 못했습니다. 이미 사용 중일 수 있습니다." };
+    }
+  }
+
+  const update: { name: string; login_id?: string; is_admin?: boolean } = { name };
+  if (newLoginId) update.login_id = newLoginId;
   if (role === "admin") update.is_admin = true;
   else if (role !== null) update.is_admin = false;
   const { error } = await admin.from("staff").update(update).eq("user_id", targetUserId);
-  if (error) return fail(error);
+  if (error) {
+    // 명부 변경이 실패하면 로그인 이메일을 원래대로 되돌려 둘이 어긋나지 않게 함
+    if (newLoginId) {
+      await admin.auth.admin.updateUserById(targetUserId, { email: loginIdToEmail(target.login_id), email_confirm: true });
+    }
+    return fail(error);
+  }
   return { ok: true };
 }
