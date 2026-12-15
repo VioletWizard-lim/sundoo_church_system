@@ -57,6 +57,14 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
 
   const defaultTalent = String(department.default_talent);
 
+  // 저장하지 않고 창을 닫거나 새로고침하면 브라우저가 한 번 더 물어봄
+  useEffect(() => {
+    if (status !== "dirty") return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [status]);
+
   const load = useCallback(async () => {
     const [c, s, sv] = await Promise.all([
       supabase.from("classes").select("*").eq("department_id", department.id)
@@ -238,10 +246,12 @@ function AttendanceSheet({ department, date }: { department: Department; date: s
 
       <div className="save-bar">
         {!notHeld && <strong>전체 출석 {presentCount}명</strong>}
-        <span className="muted">
-          {status === "saved" ? "저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "저장하지 않은 변경사항이 있습니다" : ""}
+        <span className={status === "dirty" ? "unsaved" : "muted"}>
+          {status === "saved" ? "✓ 저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "⚠ 저장 안 됨" : ""}
         </span>
-        <button onClick={save} disabled={status === "saving"}>저장</button>
+        <button className={status === "dirty" ? "save-btn pulse" : "save-btn"} onClick={save} disabled={status === "saving"}>
+          {status === "saving" ? "저장 중..." : "출석 저장"}
+        </button>
       </div>
     </>
   );
