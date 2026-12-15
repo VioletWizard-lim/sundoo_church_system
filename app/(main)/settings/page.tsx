@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import PasswordInput from "@/components/PasswordInput";
 import AccountBulkImport from "@/components/AccountBulkImport";
 import { adminResetPassword, adminSetPassword, adminUpdateAccount, createAccount, deleteAccount, resetPassword, updateMyName } from "@/app/actions/accounts";
 import { LOGIN_ID_RULE, NAME_CHANGED_EVENT, PASSWORD_MIN_LENGTH, loginIdToEmail, validatePassword } from "@/lib/auth";
@@ -217,11 +218,11 @@ function MyInfo({ me, roles }: { me: Staff; roles: string }) {
 
       <h3>비밀번호 변경</h3>
       <form onSubmit={onSavePassword} className="row-form">
-        <input type="password" placeholder="현재 비밀번호" value={current} autoComplete="current-password"
+        <PasswordInput placeholder="현재 비밀번호" value={current} autoComplete="current-password"
           onChange={(e) => setCurrent(e.target.value)} required />
-        <input type="password" placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={next}
+        <PasswordInput placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={next}
           autoComplete="new-password" onChange={(e) => setNext(e.target.value)} required />
-        <input type="password" placeholder="새 비밀번호 확인" value={confirm} autoComplete="new-password"
+        <PasswordInput placeholder="새 비밀번호 확인" value={confirm} autoComplete="new-password"
           onChange={(e) => setConfirm(e.target.value)} required />
         <button type="submit" disabled={busy}>비밀번호 변경</button>
       </form>
@@ -627,7 +628,7 @@ function AccountsManager({ department, me, isAdmin }: { department: Department; 
           onChange={(e) => setForm({ ...form, loginId: e.target.value })} required />
         <input placeholder="이름" value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-        <input type="password" placeholder={`초기 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} autoComplete="new-password"
+        <PasswordInput placeholder={`초기 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} autoComplete="new-password"
           value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole | "admin" })}>
           <option value="teacher">교사</option>
@@ -809,7 +810,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
               onChange={(e) => setForm({ ...form, loginId: e.target.value })} required />
             <input placeholder="이름" value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-            <input type="password" placeholder={`초기 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} autoComplete="new-password"
+            <PasswordInput placeholder={`초기 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} autoComplete="new-password"
               value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
             <select value={form.role} aria-label="역할"
               onChange={(e) => setForm({ ...form, role: e.target.value as StaffRole | "admin" })}>
@@ -887,9 +888,9 @@ function SetPasswordPanel({ target, onClose, onDone }: { target: Staff; onClose:
         <button type="button" className="close-x" onClick={onClose} aria-label="닫기" title="닫기">×</button>
       </div>
       <form className="row-form" onSubmit={onSubmit}>
-        <input type="password" placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={pw}
+        <PasswordInput placeholder={`새 비밀번호 (${PASSWORD_MIN_LENGTH}자 이상, 영문+숫자)`} value={pw}
           autoComplete="new-password" autoFocus onChange={(e) => setPw(e.target.value)} required />
-        <input type="password" placeholder="새 비밀번호 확인" value={pw2}
+        <PasswordInput placeholder="새 비밀번호 확인" value={pw2}
           autoComplete="new-password" onChange={(e) => setPw2(e.target.value)} required />
         <button type="submit" disabled={busy}>{busy ? "저장 중..." : "지정"}</button>
       </form>
