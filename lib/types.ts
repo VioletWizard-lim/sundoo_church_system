@@ -11,6 +11,7 @@ export interface ClassRow {
   department_id: number;
   name: string;
   teacher_name: string | null;
+  teacher_user_id: string | null; // 담임 교사 계정 (교사는 이 반만 볼 수 있음)
   sort_order: number;
   is_active: boolean;
 }
