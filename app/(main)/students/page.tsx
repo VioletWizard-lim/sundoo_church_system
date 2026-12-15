@@ -142,7 +142,10 @@ function StudentList({ department, canManage }: { department: Department; canMan
 
       {editing && (
         <form onSubmit={save} className="card grid-form">
-          <h2>{editing.id == null ? "학생 추가" : "학생 정보 수정"}</h2>
+          <div className="card-head">
+            <h2>{editing.id == null ? "학생 추가" : "학생 정보 수정"}</h2>
+            <button type="button" className="close-x" onClick={() => setEditing(null)} aria-label="닫기" title="닫기">×</button>
+          </div>
           <label>이름<input value={editing.form.name} onChange={(e) => set("name", e.target.value)} required /></label>
           <label>구분
             <select value={editing.form.member_type} onChange={(e) => set("member_type", e.target.value as Student["member_type"])}>

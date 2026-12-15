@@ -147,7 +147,10 @@ export default function BulkImport({
 
   return (
     <section className="card">
-      <h2>{department.name} 학생 일괄 등록</h2>
+      <div className="card-head">
+        <h2>{department.name} 학생 일괄 등록</h2>
+        <button type="button" className="close-x" onClick={onClose} aria-label="닫기" title="닫기">×</button>
+      </div>
       <ol className="steps">
         <li>
           <button type="button" className="secondary" onClick={downloadTemplate}>양식 파일(CSV) 내려받기</button>

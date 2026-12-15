@@ -143,3 +143,9 @@ body:has(.save-bar) .app-footer { padding-bottom: 5rem; }
 .badge.required { background: #fdecec; color: var(--danger); }
 tr.import-check td { background: #fff1d6; }
 .scroll-x { overflow-x: auto; }
+
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.grid-form .card-head { grid-column: 1 / -1; }
+.close-x { background: none; border: none; color: var(--muted); font-size: 1.6rem; line-height: 1;
+  padding: 0 .35rem; border-radius: 6px; }
+.close-x:hover { background: #eef0f3; color: var(--text); }
