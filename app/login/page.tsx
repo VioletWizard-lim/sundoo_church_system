@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import PasswordInput from "@/components/PasswordInput";
 import { IDLE_TIMEOUT_MINUTES, loginIdToEmail, markActivity } from "@/lib/auth";
+import InstallButton from "@/components/InstallButton";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -80,6 +81,7 @@ export default function LoginPage() {
           {busy ? "로그인 중..." : "로그인"}
         </button>
       </form>
+      <InstallButton />
     </main>
   );
 }

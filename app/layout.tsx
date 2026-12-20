@@ -10,9 +10,17 @@ export const viewport: Viewport = {
   themeColor: "#2f6fdb",
 };
 
+const INSTALL_CATCHER = // InstallButton.tsx 의 INSTALL_READY_EVENT 와 같은 이름
+  "window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__bip=e;" +
+  "window.dispatchEvent(new Event('sundoo-install-ready'));});";
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
+      <head>
+        {/* 브라우저의 '설치 가능' 알림을 화면이 뜨기 전에 받아 두었다가 '앱 설치' 버튼에서 사용 (고정된 문자열, 외부 입력 없음) */}
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_CATCHER }} />
+      </head>
       <body>
         {children}
         <footer className="app-footer">

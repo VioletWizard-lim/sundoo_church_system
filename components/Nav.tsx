@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LAST_ACTIVITY_KEY, NAME_CHANGED_EVENT } from "@/lib/auth";
 import { useMe } from "@/lib/useMe";
+import InstallButton from "@/components/InstallButton";
 
 const LINKS = [
   { href: "/", label: "홈" },
@@ -44,6 +45,7 @@ export default function Nav() {
           {l.label}
         </Link>
       ))}
+      <InstallButton />
       {shownName && (
         <Link href="/settings?tab=me" className="me" title="내 정보 수정">
           {shownName} 님
