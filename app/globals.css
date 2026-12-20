@@ -53,16 +53,40 @@ button.link { background: none; border: none; color: inherit; padding: 0; }
   display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center;
   padding: .75rem 1rem; background: #fff; border-bottom: 1px solid var(--border);
 }
-.nav .brand { font-weight: 700; margin-right: .5rem; color: var(--text); }
+.nav .brand { font-weight: 700; margin-right: .5rem; color: var(--text); text-decoration: none; }
 .nav .brand:hover { color: var(--primary); }
-.nav a { color: var(--muted); text-decoration: none; padding: .25rem 0; }
-.nav a.active { color: var(--primary); font-weight: 600; border-bottom: 2px solid var(--primary); }
-.nav .me { margin-left: auto; color: var(--text); font-weight: 600; white-space: nowrap; }
-.nav .me + .logout { margin-left: 0; }
-.nav .logout { margin-left: auto; color: var(--muted); }
-/* 앱 설치 버튼: 있으면 이름·로그아웃 앞에서 오른쪽으로 붙는다 */
-.nav .install-btn { margin-left: auto; padding: .25rem .6rem; font-size: .85rem; white-space: nowrap; }
-.nav .install-btn + .me, .nav .install-btn + .logout { margin-left: 0; }
+.nav .brand-short { display: none; }
+.nav-links { display: flex; gap: 1rem; align-items: center; }
+.nav-links a { color: var(--muted); text-decoration: none; padding: .25rem 0; display: inline-flex; align-items: center; }
+.nav-links a.active { color: var(--primary); font-weight: 600; border-bottom: 2px solid var(--primary); }
+.nav-links .nav-icon { display: none; }
+.nav-user { margin-left: auto; display: flex; align-items: center; gap: .75rem; }
+.nav .me { color: var(--text); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.nav .logout { color: var(--muted); white-space: nowrap; }
+.nav .install-btn { padding: .25rem .6rem; font-size: .85rem; white-space: nowrap; }
+
+/* 휴대폰: 앱처럼 위쪽은 짧은 이름과 내 정보, 메뉴는 화면 아래 고정 탭 */
+@media (max-width: 720px) {
+  .nav { position: sticky; top: 0; z-index: 45; flex-wrap: nowrap; height: 3.25rem; padding: 0 .9rem; gap: .5rem; }
+  .nav .install-btn { padding: .2rem .5rem; font-size: .8rem; }
+  .nav .brand-full { display: none; }
+  .nav .brand-short { display: inline; font-size: 1.05rem; }
+  .nav-user { gap: .6rem; font-size: .9rem; }
+  .nav .me { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
+  .nav-links { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; gap: 0;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: #fff; border-top: 1px solid var(--border); box-shadow: 0 -2px 10px rgba(0,0,0,.05);
+    padding-bottom: env(safe-area-inset-bottom); }
+  .nav-links a { flex-direction: column; justify-content: center; gap: .15rem; padding: .45rem 0 .5rem;
+    font-size: .72rem; border-bottom: none; }
+  .nav-links a.active { border-bottom: none; background: #eef4ff; }
+  .nav-links .nav-icon { display: block; }
+  /* 아래쪽 탭에 내용이 가리지 않게 */
+  body:has(.nav-links) { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  .back-to-top { bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
+  .idle-warning { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .save-bar { top: 3.25rem; } /* 위쪽 메뉴 바로 아래에 붙음 */
+}
 .login .install-btn { margin-top: 1rem; }
 .install-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.4);
   display: flex; align-items: flex-end; justify-content: center; padding: 1rem; }
