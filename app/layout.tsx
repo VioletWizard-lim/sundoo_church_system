@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import OpenInBrowser from "@/components/OpenInBrowser";
 
 export const metadata: Metadata = {
   title: "선두교회 주일학교 출석 시스템",
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: INSTALL_CATCHER }} />
       </head>
       <body>
+        <OpenInBrowser />
         {children}
         <footer className="app-footer">
           선두교회 주일학교 출석 시스템 · 제작: 임재성 · v{process.env.NEXT_PUBLIC_APP_VERSION}

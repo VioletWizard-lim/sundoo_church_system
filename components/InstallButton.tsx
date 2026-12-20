@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { detectInApp, isIOS, isStandalone } from "@/lib/inAppBrowser";
 
 /**
  * '앱 설치' 버튼
  * - 안드로이드 크롬·삼성 인터넷: 누르면 브라우저의 설치 창이 바로 뜬다 (beforeinstallprompt)
  * - 아이폰·아이패드: 애플이 버튼으로 설치하는 것을 막아 두어서, 누르면 추가 방법을 보여 준다
- * - 카카오톡 안 브라우저: 설치가 안 되므로 기본 브라우저로 여는 버튼을 보여 준다
+ * - 카카오톡 등 앱 안 브라우저: 버튼을 숨긴다 (OpenInBrowser 가 설치되는 브라우저로 옮겨 준다)
  * - 이미 앱으로 열었거나 설치할 수 없는 브라우저면 버튼을 숨긴다
  *
  * 설치 이벤트는 화면이 뜨기 전에 올 수 있어서 layout.tsx 의 짧은 스크립트가 먼저 받아 window.__bip 에 둔다.
@@ -23,19 +24,12 @@ declare global {
 
 export const INSTALL_READY_EVENT = "sundoo-install-ready";
 
-type Mode = "prompt" | "ios" | "kakao" | "inapp" | null;
+type Mode = "prompt" | "ios" | null;
 
 function detect(): Mode {
-  if (typeof window === "undefined") return null;
-  const standalone = window.matchMedia("(display-mode: standalone)").matches
-    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  if (standalone) return null;
-  const ua = navigator.userAgent;
-  if (/KAKAOTALK/i.test(ua)) return "kakao";
-  if (/NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(ua)) return "inapp";
+  if (typeof window === "undefined" || isStandalone() || detectInApp()) return null;
   if (window.__bip) return "prompt";
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  if (ios) return "ios";
+  if (isIOS(navigator.userAgent, navigator.maxTouchPoints)) return "ios";
   return null;
 }
 
@@ -92,18 +86,6 @@ export default function InstallButton({ className = "secondary" }: { className?:
                   <li>오른쪽 위 <strong>추가</strong>를 누르면 홈 화면에 아이콘이 생깁니다.</li>
                 </ol>
               </>
-            )}
-            {mode === "kakao" && (
-              <>
-                <p>카카오톡 안에서는 설치할 수 없습니다. 아래 버튼으로 휴대폰 기본 브라우저에서 연 뒤 다시 <strong>앱 설치</strong>를 눌러 주세요.</p>
-                <a className="button" href={`kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`}>
-                  기본 브라우저로 열기
-                </a>
-              </>
-            )}
-            {mode === "inapp" && (
-              <p>이 앱 안의 브라우저에서는 설치할 수 없습니다. 오른쪽 위(또는 아래) 메뉴에서 <strong>다른 브라우저로 열기</strong>를 누른 뒤
-                다시 <strong>앱 설치</strong>를 눌러 주세요.</p>
             )}
           </div>
         </div>

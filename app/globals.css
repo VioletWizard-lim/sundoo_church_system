@@ -72,6 +72,13 @@ button.link { background: none; border: none; color: inherit; padding: 0; }
   border-radius: 8px; text-decoration: none; font-weight: 600; }
 .install-icon { display: inline-block; border: 1px solid var(--border); border-radius: 4px; padding: 0 .3rem; }
 @media (min-width: 640px) { .install-overlay { align-items: center; } }
+/* 앱 안 브라우저 안내 (화면 아래 고정) */
+.open-external { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: #fff;
+  border-top: 2px solid var(--primary); box-shadow: 0 -4px 16px rgba(0,0,0,.12); padding: .9rem 1rem 1.1rem; }
+.open-external p { margin: 0 0 .5rem; }
+.open-external .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.open-external a.button { display: inline-block; background: var(--primary); color: #fff; padding: .6rem 1rem;
+  border-radius: 8px; text-decoration: none; font-weight: 600; }
 
 .container { max-width: 1200px; margin: 0 auto; padding: 1rem; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
