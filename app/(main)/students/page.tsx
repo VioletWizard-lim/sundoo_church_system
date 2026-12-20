@@ -8,7 +8,7 @@ import DepartmentSelect from "@/components/DepartmentSelect";
 import BulkImport from "@/components/BulkImport";
 import StudentNotes from "@/components/StudentNotes";
 import { lastSunday, toYmd } from "@/lib/date";
-import { isLongAbsent, loadAbsences, type Absence } from "@/lib/absence";
+import { isLongAbsent, loadAbsences, LONG_ABSENCE_WEEKS, RETURN_NEEDED, RETURN_WINDOW_WEEKS, type Absence } from "@/lib/absence";
 import AbsenceBadge from "@/components/AbsenceBadge";
 import type { ClassRow, Department, Student, StudentSummary } from "@/lib/types";
 
@@ -65,7 +65,8 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
   const formRef = useRef<HTMLFormElement>(null);
   const notesRef = useRef<HTMLDivElement>(null);
   const [notesFor, setNotesFor] = useState<StudentSummary | null>(null); // 메모를 보고 있는 학생
-  const [editing, setEditing] = useState<{ id: number | null; form: FormState } | null>(null);
+  // longAbsent: '장기 결석자로 지정' 체크 상태, manualActive: 이미 직접 지정되어 있고 아직 해제되지 않음
+  const [editing, setEditing] = useState<{ id: number | null; form: FormState; longAbsent: boolean; manualActive: boolean } | null>(null);
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,8 +98,14 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
       const who = sameName.map((r) => `${r.class_name ?? (r.member_type === "visitor" ? "새친구" : "반 미배정")}${r.birth_date ? `, ${r.birth_date}` : ""}`).join(" / ");
       if (!confirm(`'${f.name.trim()}' 이름의 학생이 이미 있습니다 (${who}).\n동명이인이면 [확인]을 눌러 저장하세요. 구분을 위해 생년월일 입력을 권장합니다.`)) return;
     }
+    // 장기 결석 직접 지정: 새로 체크하면 오늘 날짜, 체크를 풀면 지정 해제, 그대로면 날짜 유지
+    const manual: { long_absent_since?: string | null } = {};
+    const isMember = f.member_type === "member";
+    if (isMember && editing.longAbsent && !editing.manualActive) manual.long_absent_since = toYmd(new Date());
+    else if ((!isMember || !editing.longAbsent) && editing.manualActive) manual.long_absent_since = null;
     const payload = {
       ...f,
+      ...manual,
       name: f.name.trim(),
       class_id: f.member_type === "visitor" ? null : f.class_id,
       department_id: department.id,
@@ -173,7 +180,9 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
   function startEdit(r: StudentSummary) {
     setNotesFor(null);
     setImporting(false);
-    setEditing({ id: r.id, form: toForm(r) });
+    const a = absences.get(r.id);
+    const manualActive = !!a?.manualSince && a.longAbsent && a.since === a.manualSince; // 직접 지정 상태가 아직 이어지는 중
+    setEditing({ id: r.id, form: toForm(r), longAbsent: manualActive, manualActive });
     requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
@@ -189,7 +198,7 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
           <input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }} />
           재적 아닌 학생도 보기
         </label>
-        {canManage && <button onClick={() => { setImporting(false); setEditing({ id: null, form: { ...EMPTY_FORM } }); }}>학생 추가</button>}
+        {canManage && <button onClick={() => { setImporting(false); setEditing({ id: null, form: { ...EMPTY_FORM }, longAbsent: false, manualActive: false }); }}>학생 추가</button>}
         {canManage && <button className="secondary" onClick={() => { setEditing(null); setNotice(null); setImporting(true); }}>일괄 등록</button>}
       </div>
       {error && <p className="error">{error}</p>}
@@ -243,6 +252,26 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
             <input type="checkbox" checked={editing.form.is_active} onChange={(e) => set("is_active", e.target.checked)} />
             재적 중 (졸업·이사 시 해제)
           </label>
+          {editing.form.member_type === "member" && (() => {
+            const a = editing.id != null ? absences.get(editing.id) : undefined;
+            const autoLong = !!a?.longAbsent && !editing.manualActive; // 출석 기록으로 자동 판정된 장기 결석
+            return (
+              <div className="wide">
+                <label className="inline">
+                  <input type="checkbox" checked={autoLong || editing.longAbsent} disabled={autoLong}
+                    onChange={(e) => setEditing((ed) => ed && { ...ed, longAbsent: e.target.checked })} />
+                  장기 결석자로 지정
+                </label>
+                <p className="muted small">
+                  {autoLong
+                    ? `출석 기록상 ${LONG_ABSENCE_WEEKS}주 연속 결석이라 자동으로 장기 결석입니다. ${RETURN_WINDOW_WEEKS}주 안에 ${RETURN_NEEDED}번 출석하면 자동 해제됩니다.`
+                    : editing.manualActive && a?.manualSince
+                      ? `${a.manualSince}에 직접 지정됨. 체크를 풀면 바로 해제되고, ${RETURN_WINDOW_WEEKS}주 안에 ${RETURN_NEEDED}번 출석해도 자동 해제됩니다.`
+                      : `출석 기록이 쌓이기 전에 쓰세요. 지정하면 재적 인원에서 빠지고, ${RETURN_WINDOW_WEEKS}주 안에 ${RETURN_NEEDED}번 출석하면 자동 해제됩니다.`}
+                </p>
+              </div>
+            );
+          })()}
           <div className="wide actions">
             <button type="submit">저장</button>
             <button type="button" className="secondary" onClick={() => setEditing(null)}>취소</button>

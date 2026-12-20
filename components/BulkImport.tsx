@@ -133,6 +133,7 @@ export default function BulkImport({
       parent_phone: row.parent_phone,
       address: row.address,
       registered_at: today,
+      long_absent_since: row.long_absent ? today : null,
     }));
     // 한 번에 모두 저장 (중간에 실패하면 아무것도 저장되지 않음)
     const { error } = await supabase.from("students").insert(payload);
@@ -213,7 +214,7 @@ export default function BulkImport({
             <table>
               <thead>
                 <tr><th>등록</th><th>줄</th><th>상태</th><th>이름</th><th>성별</th><th>생년월일</th><th>학교</th>
-                  <th>연락처</th><th>부모 연락처</th><th>주소</th><th>반</th><th>메모</th></tr>
+                  <th>연락처</th><th>부모 연락처</th><th>주소</th><th>반</th><th>장기결석</th><th>메모</th></tr>
               </thead>
               <tbody>
                 {checked.map((c) => {
@@ -235,6 +236,7 @@ export default function BulkImport({
                     <td>{row.parent_phone ?? ""}</td>
                     <td>{row.address ?? ""}</td>
                     <td>{classId ? classes.find((c) => c.id === classId)?.name : "미배정"}</td>
+                    <td>{row.long_absent ? "O" : ""}</td>
                     <td className="small">{notes.join(" / ")}</td>
                   </tr>
                   );
