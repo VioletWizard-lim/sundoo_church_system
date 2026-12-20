@@ -7,6 +7,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *   8주 안에 4번을 못 채우면 그대로 장기 결석, 다음 출석일부터 다시 8주를 센다
  * - 그 반의 출석이 한 명도 입력되지 않은 주는 세지 않는다
  *   (담임이 입력을 빠뜨렸다고 반 전체가 결석으로 잡히지 않게)
+ * - 서기·교역자·관리자가 직접 지정할 수 있다 (students.long_absent_since).
+ *   지정한 날 이후 주일부터 위 규칙대로 다시 계산한다 (8주 안 4번 출석하면 자동 해제)
  */
 export const LONG_ABSENCE_WEEKS = 8;
 export const RETURN_WINDOW_WEEKS = 8;
@@ -23,9 +25,13 @@ export interface Absence {
   lastPresent: string | null; // 마지막 출석일
   since: string | null;       // 장기 결석이 된 주일
   returning: { count: number; weeksLeft: number } | null; // 장기 결석 중 복귀 진행 (8주 안 출석 횟수)
+  manualSince?: string | null; // 직접 지정한 날 (loadAbsences 결과에만)
 }
 
-type StudentLite = { id: number; name: string; department_id: number; class_id: number | null; registered_at: string };
+type StudentLite = {
+  id: number; name: string; department_id: number; class_id: number | null; registered_at: string;
+  long_absent_since: string | null;
+};
 
 /** Supabase 한 번 조회 최대 1000행 제한을 넘는 결과를 나눠서 모두 가져온다 */
 async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
@@ -44,9 +50,14 @@ function minusWeeks(ymd: string, n: number) {
   return d.toISOString().slice(0, 10);
 }
 
-/** 학생 한 명의 출석 기록(오래된 순)으로 장기 결석 상태 계산 */
-export function evaluate(weeks: { date: string; present: boolean }[]): Absence {
-  let longAbsent = false, streak = 0, since: string | null = null, lastPresent: string | null = null;
+/**
+ * 학생 한 명의 출석 기록(오래된 순)으로 장기 결석 상태 계산.
+ * manualSince 가 있으면 그날 장기 결석으로 지정된 것으로 보고, 그 뒤 주일만 센다.
+ */
+export function evaluate(weeks: { date: string; present: boolean }[], manualSince: string | null = null): Absence {
+  let lastPresent: string | null = weeks.findLast((w) => w.present)?.date ?? null; // 지정 전 기록도 마지막 출석으로 보여 줌
+  if (manualSince) weeks = weeks.filter((w) => w.date > manualSince);
+  let longAbsent = !!manualSince, streak = 0, since: string | null = manualSince;
   let win: { start: number; count: number } | null = null; // 복귀 확인 기간
   weeks.forEach((w, i) => {
     if (w.present) {
@@ -88,14 +99,14 @@ export async function loadAbsences(
     supabase.from("services").select("id, department_id, date").in("department_id", departmentIds)
       .eq("is_held", true).gte("date", minusWeeks(untilDate, LOOKBACK_WEEKS)).lte("date", untilDate)
       .order("date").order("id").range(f, t));
-  if (services.length === 0) return result;
 
+  // 모임 기록이 없어도 직접 지정한 장기 결석자는 보여야 하므로 학생은 항상 읽는다
   const [students, attendance] = await Promise.all([
     fetchAll<StudentLite>((f, t) => supabase.from("students")
-      .select("id, name, department_id, class_id, registered_at")
+      .select("id, name, department_id, class_id, registered_at, long_absent_since")
       .in("department_id", departmentIds).eq("member_type", "member").eq("is_active", true)
       .order("id").range(f, t)),
-    fetchAll<{ student_id: number; service_id: number }>((f, t) => supabase.from("attendance")
+    services.length === 0 ? Promise.resolve([]) : fetchAll<{ student_id: number; service_id: number }>((f, t) => supabase.from("attendance")
       .select("student_id, service_id")
       .in("service_id", services.map((s) => s.id))
       .order("service_id").order("student_id").range(f, t)),
@@ -117,8 +128,11 @@ export async function loadAbsences(
       .filter((sv) => sv.department_id === st.department_id && sv.date >= st.registered_at
         && entered.get(sv.id)?.has(st.class_id ?? null))
       .map((sv) => ({ date: sv.date, present: present.has(`${sv.id}:${st.id}`) }));
-    const a = evaluate(weeks);
-    if (a.longAbsent || a.streak > 0) result.set(st.id, { ...a, name: st.name, classId: st.class_id ?? null, departmentId: st.department_id });
+    const manual = st.long_absent_since ?? null;
+    const a = evaluate(weeks, manual);
+    if (a.longAbsent || a.streak > 0 || manual) {
+      result.set(st.id, { ...a, manualSince: manual, name: st.name, classId: st.class_id ?? null, departmentId: st.department_id });
+    }
   }
   return result;
 }
@@ -139,7 +153,7 @@ export function absenceText(a: Absence) {
 /** 배지 마우스오버 설명 */
 export function absenceTitle(a: Absence) {
   const parts = [`연속 결석 ${a.streak}주`];
-  if (a.since) parts.push(`장기 결석 시작: ${a.since}`);
+  if (a.since) parts.push(a.manualSince && a.since === a.manualSince ? `직접 지정: ${a.since}` : `장기 결석 시작: ${a.since}`);
   parts.push(a.lastPresent ? `마지막 출석: ${a.lastPresent}` : "최근 2년 출석 기록 없음");
   if (a.returning) parts.push(`${a.returning.weeksLeft}주 안에 ${RETURN_NEEDED - a.returning.count}번 더 출석하면 해제`);
   return parts.join(" · ");

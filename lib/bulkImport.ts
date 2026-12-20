@@ -6,7 +6,7 @@
 export const MAX_ROWS = 500;
 
 export type Field =
-  | "name" | "gender" | "birth_date" | "school" | "phone" | "parent_phone" | "address" | "class_name";
+  | "name" | "gender" | "birth_date" | "school" | "phone" | "parent_phone" | "address" | "class_name" | "long_absent";
 
 /** 머리글 이름 -> 필드 (공백 제거 후 비교) */
 const HEADER_ALIASES: Record<string, Field> = {
@@ -18,6 +18,7 @@ const HEADER_ALIASES: Record<string, Field> = {
   부모연락처: "parent_phone", 부모님연락처: "parent_phone", 보호자연락처: "parent_phone", 학부모연락처: "parent_phone",
   주소: "address",
   반: "class_name", 소속반: "class_name",
+  장기결석: "long_absent", 장기결석자: "long_absent", 장결: "long_absent", 장결자: "long_absent",
 };
 
 /** 양식의 각 항목: 필수 여부와 입력 예시 (화면 안내와 양식 파일이 함께 사용) */
@@ -32,6 +33,7 @@ export const FIELD_SPECS: FieldSpec[] = [
   { field: "parent_phone", label: "부모 연락처", required: false, example: "010-9876-5432" },
   { field: "address", label: "주소", required: false, example: "OO시 OO구 OO로 12" },
   { field: "class_name", label: "반", required: false, example: "1반", note: "비우면 반 미배정" },
+  { field: "long_absent", label: "장기결석", required: false, example: "O", note: "장기 결석자면 O, 아니면 비워 두세요" },
 ];
 
 export const REQUIRED_FIELDS = FIELD_SPECS.filter((f) => f.required).map((f) => f.field);
@@ -41,7 +43,7 @@ export const DEFAULT_ORDER: Field[] = ["name", "gender", "birth_date", "school",
 
 export const FIELD_LABEL: Record<Field, string> = {
   name: "이름", gender: "성별", birth_date: "생년월일", school: "학교",
-  phone: "연락처", parent_phone: "부모 연락처", address: "주소", class_name: "반",
+  phone: "연락처", parent_phone: "부모 연락처", address: "주소", class_name: "반", long_absent: "장기결석",
 };
 
 export interface ParsedRow {
@@ -54,6 +56,7 @@ export interface ParsedRow {
   parent_phone: string | null;
   address: string | null;
   class_name: string | null;
+  long_absent: boolean;
   errors: string[]; // 있으면 등록하지 않음
   warnings: string[]; // 등록은 하되 확인 필요
 }
@@ -117,6 +120,14 @@ export function normalizeDate(raw: string): string | null {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/** 장기결석 칸: O/예/Y 등은 true, 비었거나 X/아니오는 false, 그 밖은 undefined */
+export function normalizeYes(raw: string): boolean | undefined {
+  const s = raw.trim().toLowerCase();
+  if (!s || ["x", "n", "no", "아니오", "아님", "-", "0"].includes(s)) return false;
+  if (["o", "○", "◯", "●", "v", "✓", "✔", "y", "yes", "예", "네", "1", "장결", "장기결석", "true"].includes(s)) return true;
+  return undefined;
+}
+
 export function normalizeGender(raw: string): "남" | "여" | null | undefined {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
@@ -169,6 +180,9 @@ export function parseStudents(text: string): ParseResult {
     const g = normalizeGender(get("gender"));
     if (g === undefined) warnings.push(`성별 '${get("gender")}'을(를) 알 수 없어 비워 둠`);
 
+    const longAbsent = normalizeYes(get("long_absent"));
+    if (longAbsent === undefined) warnings.push(`장기결석 '${get("long_absent")}'을(를) 알 수 없어 장기 결석 아님으로 등록`);
+
     const rawBirth = get("birth_date");
     const birth = normalizeDate(rawBirth);
     if (rawBirth.trim() && !birth) warnings.push(`생년월일 '${rawBirth}'을(를) 읽을 수 없어 비워 둠`);
@@ -183,6 +197,7 @@ export function parseStudents(text: string): ParseResult {
       parent_phone: normalizePhone(get("parent_phone")),
       address: limit(get("address"), 200),
       class_name: limit(get("class_name"), 50),
+      long_absent: longAbsent ?? false,
       errors,
       warnings,
     };
