@@ -2,13 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * 장기 결석 규칙
- * - 모임이 있던 주일 기준 12주 연속 결석 → 장기 결석 (재적 인원에서 제외)
+ * - 모임이 있던 주일 기준 8주 연속 결석 → 장기 결석 (재적 인원에서 제외)
  * - 장기 결석 중 다시 출석하면 그날부터 8주 안에 4번 이상 출석 → 해제 (다시 재적)
  *   8주 안에 4번을 못 채우면 그대로 장기 결석, 다음 출석일부터 다시 8주를 센다
  * - 그 반의 출석이 한 명도 입력되지 않은 주는 세지 않는다
  *   (담임이 입력을 빠뜨렸다고 반 전체가 결석으로 잡히지 않게)
  */
-export const LONG_ABSENCE_WEEKS = 12;
+export const LONG_ABSENCE_WEEKS = 8;
 export const RETURN_WINDOW_WEEKS = 8;
 export const RETURN_NEEDED = 4;
 /** 계산할 때 거슬러 올라가는 기간 (주) */

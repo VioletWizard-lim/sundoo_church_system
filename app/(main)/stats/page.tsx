@@ -6,7 +6,7 @@ import { useDepartments } from "@/lib/useDepartments";
 import DepartmentSelect from "@/components/DepartmentSelect";
 import type { Department } from "@/lib/types";
 import { lastSunday } from "@/lib/date";
-import { isLongAbsent, loadAbsences } from "@/lib/absence";
+import { isLongAbsent, loadAbsences, LONG_ABSENCE_WEEKS } from "@/lib/absence";
 
 interface RosterRow { class_id: number; class_name: string; teacher_name: string | null; enrolled_count: number }
 interface CountRow { date: string; class_id: number | null; class_name: string; present_count: number }
@@ -122,7 +122,7 @@ function HeadcountTable({ department, year }: { department: Department; year: nu
           </tr>
         </tbody>
       </table>
-      <p className="muted small" style={{ padding: "0 .6rem" }}>재적은 현재 기준이며 장기 결석자(12주 연속 결석)는 뺐습니다.</p>
+      <p className="muted small" style={{ padding: "0 .6rem" }}>재적은 현재 기준이며 장기 결석자({LONG_ABSENCE_WEEKS}주 연속 결석)는 뺐습니다.</p>
     </div>
   );
 }
