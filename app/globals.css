@@ -108,6 +108,10 @@ tr.total td { font-weight: 700; background: #f1f3f6; }
   border: 1px solid var(--border); border-radius: 8px; }
 .attendance-list li.present { background: var(--present); border-color: #b9dcc2; }
 .attendance-list label { cursor: pointer; }
+/* 이름 칸이 남는 폭만 쓰고, 배지(장기 결석 등)가 길면 이름 아래로 내려가게 해서 달란트 칸이 밀려나지 않게 */
+.attendance-list label.grow { flex: 1 1 0; min-width: 0; flex-wrap: wrap; row-gap: .15rem; }
+.attendance-list label.grow .badge { margin-left: 0; }
+.attendance-list input.talent { flex-shrink: 0; }
 input.talent { width: 4.5rem; text-align: right; }
 
 .save-bar { position: sticky; top: 0; z-index: 40; display: flex; justify-content: flex-end;
