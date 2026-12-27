@@ -58,6 +58,7 @@ export interface Staff {
   login_id: string;
   name: string;
   is_admin: boolean;
+  is_overseer?: boolean; // 교육목사: 모든 부서 보기 전용
 }
 
 export interface DepartmentStaff {

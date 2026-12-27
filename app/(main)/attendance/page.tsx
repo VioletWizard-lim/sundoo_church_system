@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import PrintButton from "@/components/PrintButton";
 import { studentLabels } from "@/lib/names";
 import { isLongAbsent, loadAbsences, type Absence } from "@/lib/absence";
 import AbsenceBadge from "@/components/AbsenceBadge";
@@ -15,7 +16,7 @@ type Mark = { present: boolean; talent: string };
 
 export default function AttendancePage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
-  const { me, canManage, isPastorOf, loading: meLoading } = useMe();
+  const { me, canManage, isPastorOf, isViewOnly, loading: meLoading } = useMe();
   // 날짜는 브라우저에서 정한다 (서버에서 미리 만든 화면의 날짜가 남지 않도록)
   const [date, setDate] = useState<string | null>(null);
   const [sundays, setSundays] = useState<string[]>([]);
@@ -29,6 +30,7 @@ export default function AttendancePage() {
     <>
       <div className="toolbar">
         <h1>출석 체크</h1>
+        <PrintButton />
         <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
         {date && (
           <span className="inline">
@@ -44,7 +46,8 @@ export default function AttendancePage() {
       </div>
       {loading || meLoading || !date ? <p>불러오는 중...</p> : selected && (
         <AttendanceSheet key={`${selected.id}-${date}`} department={selected} date={date}
-          canManage={canManage(selected.id)} myUserId={me?.user_id ?? null} isPastor={isPastorOf(selected.id)} />
+          canManage={canManage(selected.id)} myUserId={me?.user_id ?? null} isPastor={isPastorOf(selected.id)}
+          viewOnly={isViewOnly(selected.id)} />
       )}
     </>
   );
@@ -54,10 +57,11 @@ export default function AttendancePage() {
  * canManage: 관리자·교역자·서기 → 부서 전체, 새친구 추가, '모임 없음' 설정
  * 그 외(교사)  → 담임 반 학생만 (DB 가 담임 반 학생만 돌려주고, 다른 학생 기록도 막음)
  */
-function AttendanceSheet({ department, date, canManage, myUserId, isPastor }: {
+function AttendanceSheet({ department, date, canManage, myUserId, isPastor, viewOnly }: {
   department: Department; date: string; canManage: boolean;
   myUserId: string | null; // 담임 반 학생의 결석 사유를 쓸 수 있는지 판단용
   isPastor: boolean;        // 교역자: 결석 사유를 읽기만
+  viewOnly: boolean;        // 교육목사가 다른 부서를 볼 때: 보기만 (DB 도 쓰기를 막음)
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [classes, setClasses] = useState<ClassRow[]>([]);
@@ -137,6 +141,7 @@ function AttendanceSheet({ department, date, canManage, myUserId, isPastor }: {
   }, [load]);
 
   function update(id: number, patch: Partial<Mark>) {
+    if (viewOnly) return;
     setMarks((m) => ({ ...m, [id]: { ...m[id], ...patch } }));
     setStatus("dirty");
   }
@@ -274,12 +279,13 @@ function AttendanceSheet({ department, date, canManage, myUserId, isPastor }: {
           </label>
         ) : notHeld && <span className="muted">이 날은 모임 없음으로 정해져 있습니다.</span>}
       </div>
-      {!canManage && classes.length === 0 && (
+      {viewOnly && <p className="notice">교육목사 권한으로 보는 중입니다. 이 부서의 출석은 볼 수만 있습니다.</p>}
+      {!canManage && !viewOnly && classes.length === 0 && (
         <p className="notice">담임으로 지정된 반이 없습니다. 서기나 교역자에게 반 담임 지정을 요청해 주세요.</p>
       )}
 
       {/* 저장 막대: 화면 위쪽 오른쪽에 붙어 있음 (아래로 내려도 보임) */}
-      <div className="save-bar">
+      {!viewOnly && <div className="save-bar">
         {!notHeld && <strong>전체 출석 {presentCount}명</strong>}
         <span className={status === "dirty" ? "unsaved" : "muted"}>
           {status === "saved" ? "✓ 저장됨" : status === "saving" ? "저장 중..." : status === "dirty" ? "⚠ 저장 안 됨" : ""}
@@ -287,7 +293,7 @@ function AttendanceSheet({ department, date, canManage, myUserId, isPastor }: {
         <button className={status === "dirty" ? "save-btn pulse" : "save-btn"} onClick={save} disabled={status === "saving"}>
           {status === "saving" ? "저장 중..." : "출석 저장"}
         </button>
-      </div>
+      </div>}
 
       {!notHeld && (
         <div className="summary">
@@ -326,13 +332,13 @@ function AttendanceSheet({ department, date, canManage, myUserId, isPastor }: {
               return (
                 <li key={s.id} className={m?.present ? "present" : ""}>
                   <label className="inline grow">
-                    <input type="checkbox" checked={!!m?.present}
+                    <input type="checkbox" checked={!!m?.present} disabled={viewOnly}
                       onChange={(e) => update(s.id, { present: e.target.checked })} />
                     {labels.get(s.id) ?? s.name}
                     <AbsenceBadge a={absences.get(s.id)} />
                   </label>
                   {department.uses_talent && (
-                    <input type="number" min={0} className="talent" disabled={!m?.present}
+                    <input type="number" min={0} className="talent" disabled={!m?.present || viewOnly}
                       value={m?.talent ?? ""} aria-label={`${labels.get(s.id) ?? s.name} 달란트`}
                       onChange={(e) => update(s.id, { talent: e.target.value })} />
                   )}

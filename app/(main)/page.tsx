@@ -9,6 +9,7 @@ import { addWeeks, lastSunday, sundayLabel } from "@/lib/date";
 import { ROLE_LABEL, type Department } from "@/lib/types";
 import { isLongAbsent, loadAbsences } from "@/lib/absence";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import PrintButton from "@/components/PrintButton";
 import ClassBoard from "@/components/ClassBoard";
 import AbsenceReasonsCard from "@/components/AbsenceReasonsCard";
 
@@ -25,7 +26,9 @@ interface Week { present: number; members: number; visitors: number; entered: bo
 export default function HomePage() {
   const router = useRouter();
   const deps = useDepartments();
-  const { me, memberships, isAdmin, canManage, isPastorOf, loading: meLoading } = useMe();
+  const { me, memberships, isAdmin, isOverseer, canManage, isPastorOf, loading: meLoading } = useMe();
+  // 관리자·교육목사: 전체 부서 현황을 본다
+  const seesAll = isAdmin || isOverseer;
   const [boardDeptId, setBoardDeptId] = useState<number | null>(null); // 반별 현황에서 보는 부서
   const supabase = useMemo(() => createClient(), []);
 
@@ -102,21 +105,23 @@ export default function HomePage() {
     return m ? ROLE_LABEL[m.role] : null;
   };
   const totalEnrolled = [...enrolled.values()].reduce((a, n) => a + n, 0);
-  const managed = deps.departments.filter((d) => canManage(d.id));
+  // 반별 출석 현황을 볼 부서: 담당 부서(관리자·교역자·서기), 교육목사는 모든 부서
+  const managed = deps.departments.filter((d) => canManage(d.id) || isOverseer);
   const boardDept = managed.find((d) => d.id === boardDeptId) ?? managed.find((d) => d.id === deps.selected?.id) ?? managed[0];
 
   return (
     <>
       <div className="toolbar">
         <h1>출석 현황</h1>
-        <span className="muted">{sundayLabel(latest)} 기준 · {isAdmin ? "전체 부서" : "담당 부서"}</span>
+        <span className="muted">{sundayLabel(latest)} 기준 · {seesAll ? "전체 부서" : "담당 부서"}</span>
+        <PrintButton />
       </div>
 
       {deps.departments.length === 0 && (
         <p className="notice">담당 부서가 없습니다. {isAdmin ? "설정 → 부서 관리에서 부서를 만들어 주세요." : "관리자에게 문의해 주세요."}</p>
       )}
 
-      {isAdmin && deps.departments.length > 1 && (
+      {seesAll && deps.departments.length > 1 && (
         <StatCard title="전체" subtitle={`${deps.departments.length}개 부서`}
           enrolled={totalEnrolled} now={week(null, latest)} before={week(null, prev)} highlight
           progress={{
@@ -172,7 +177,7 @@ export default function HomePage() {
                     })}
                   </tr>
                 ))}
-                {isAdmin && deps.departments.length > 1 && (
+                {seesAll && deps.departments.length > 1 && (
                   <tr className="total">
                     <td>전체</td>
                     <td className="num">{totalEnrolled}</td>

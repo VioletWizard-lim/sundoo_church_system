@@ -664,7 +664,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetInfo, setResetInfo] = useState<{ name: string; loginId: string; password: string } | null>(null);
   const [pwTarget, setPwTarget] = useState<Staff | null>(null); // 비밀번호 직접 지정 대상
-  const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string } | null>(null);
+  const [editRow, setEditRow] = useState<{ userId: string; name: string; loginId: string; isOverseer: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ loginId: "", name: "", password: "", role: "teacher" as StaffRole | "admin", departmentId: "" });
   const [busy, setBusy] = useState(false);
@@ -700,7 +700,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
     if (!editRow || saving) return; // 저장 중 중복 요청 방지
     setSaving(true);
     const res = await adminUpdateAccount(editRow.userId, {
-      name: editRow.name, loginId: editRow.loginId, role: null, departmentId: null,
+      name: editRow.name, loginId: editRow.loginId, role: null, departmentId: null, isOverseer: editRow.isOverseer,
     });
     setSaving(false);
     if (!res.ok) return setMsg({ ok: false, text: res.error });
@@ -771,7 +771,15 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
                     ) : <code>{a.login_id}</code>}
                   </td>
                   <td className="wrap">
-                    {[a.is_admin ? "관리자 (전체 부서)" : null, ...roles].filter(Boolean).join(", ") || <span className="muted">소속 없음</span>}
+                    {[a.is_admin ? "관리자 (전체 부서)" : null, a.is_overseer ? "교육목사 (전체 부서 보기)" : null, ...roles]
+                      .filter(Boolean).join(", ") || <span className="muted">소속 없음</span>}
+                    {editing && !a.is_admin && (
+                      <label className="inline small overseer-check">
+                        <input type="checkbox" checked={editRow.isOverseer}
+                          onChange={(e) => setEditRow({ ...editRow, isOverseer: e.target.checked })} />
+                        교육목사 (모든 부서 보기)
+                      </label>
+                    )}
                   </td>
                   <td className="actions">
                     {isAdmin && (editing ? (
@@ -782,7 +790,7 @@ function AllAccounts({ departments, me, isAdmin }: { departments: Department[]; 
                     ) : (
                       <>
                         <button className="secondary" title="역할은 부서를 골라서 바꿀 수 있습니다"
-                          onClick={() => setEditRow({ userId: a.user_id, name: a.name, loginId: a.login_id })}>수정</button>
+                          onClick={() => setEditRow({ userId: a.user_id, name: a.name, loginId: a.login_id, isOverseer: !!a.is_overseer })}>수정</button>
                         {!isSelf && (
                           <>
                             <button className="secondary" onClick={() => onResetRandom(a)}>비밀번호 초기화</button>

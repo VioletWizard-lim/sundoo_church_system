@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import PrintButton from "@/components/PrintButton";
 import type { Department } from "@/lib/types";
 import { lastSunday } from "@/lib/date";
 import { isLongAbsent, loadAbsences, LONG_ABSENCE_WEEKS } from "@/lib/absence";
@@ -19,6 +20,7 @@ export default function StatsPage() {
     <>
       <div className="toolbar">
         <h1>출석 인원</h1>
+        <PrintButton />
         <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
         <label className="inline">
           연도
