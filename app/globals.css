@@ -263,6 +263,12 @@ table.roster td.actions button { padding: .25rem .6rem; font-size: .9rem; }
 /* 인쇄 버튼 */
 .print-btn { white-space: nowrap; }
 .overseer-check { display: flex; margin-top: .35rem; }
+.print-chooser h2 { margin-top: 0; }
+.print-option { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem 0; cursor: pointer; }
+.print-option > span { display: flex; flex-direction: column; gap: .15rem; }
+.print-option input { margin-top: .25rem; }
+.print-dept { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: 0 0 .5rem 1.6rem; }
+.print-chooser .actions { margin-top: .75rem; }
 
 /* 화면 인쇄 (🖨 인쇄 버튼, 브라우저 인쇄): 메뉴·버튼은 빼고 내용만 */
 @media print {
@@ -283,5 +289,8 @@ table.roster td.actions button { padding: .25rem .6rem; font-size: .9rem; }
   input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
   input::placeholder { color: transparent; }
   .notice { border: 1px solid #bbb; background: #fff; }
+  /* 홈 인쇄: 고른 부분만 */
+  body[data-print="board"] .print-summary, body[data-print="board"] .print-all,
+  body[data-print="all"] .print-summary, body[data-print="all"] .print-board { display: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

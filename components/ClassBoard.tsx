@@ -17,7 +17,10 @@ interface CountRow { date: string; class_id: number | null; class_name: string; 
  * - 아래에 장기 결석자 목록
  * 재적 인원에서는 장기 결석자를 뺀다.
  */
-export default function ClassBoard({ department, latest }: { department: Department; latest: string }) {
+export default function ClassBoard({ department, latest, onLoaded }: {
+  department: Department; latest: string;
+  onLoaded?: (departmentId: number) => void; // 다 불러왔을 때 (인쇄 준비 확인용)
+}) {
   const supabase = useMemo(() => createClient(), []);
   const [roster, setRoster] = useState<RosterRow[]>([]);
   const [counts, setCounts] = useState<CountRow[]>([]);
@@ -50,7 +53,10 @@ export default function ClassBoard({ department, latest }: { department: Departm
         setError((e as Error).message);
       }
       setLoaded(true);
+      onLoaded?.(department.id);
     })();
+    // onLoaded 는 바뀌어도 다시 불러올 필요가 없음
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabase, department.id, latest, weeks]);
 
   if (!loaded) return <section className="card"><p>불러오는 중...</p></section>;
@@ -147,7 +153,7 @@ export default function ClassBoard({ department, latest }: { department: Departm
       </p>
 
       {long.length > 0 && (
-        <>
+        <div className="no-print">{/* 인쇄할 때는 장기 결석자 목록을 뺀다 */}
           <h3>장기 결석자 ({long.length}명)</h3>
           <div className="table-wrap">
             <table>
@@ -167,7 +173,7 @@ export default function ClassBoard({ department, latest }: { department: Departm
               </tbody>
             </table>
           </div>
-        </>
+        </div>
       )}
     </section>
   );
