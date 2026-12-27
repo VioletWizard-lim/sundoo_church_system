@@ -13,6 +13,9 @@ import PrintButton from "@/components/PrintButton";
 import ClassBoard from "@/components/ClassBoard";
 import AbsenceReasonsCard from "@/components/AbsenceReasonsCard";
 
+/** 홈 인쇄: 반별 현황을 인쇄할 부서, 한 달 출석 표 인쇄 여부 */
+type PrintJob = { depts: number[]; table: boolean };
+
 const WEEKS = 4; // 최근 몇 주를 보여줄지 (한 달)
 
 interface CountRow { department_id: number; date: string; class_name: string; present_count: number }
@@ -31,7 +34,25 @@ export default function HomePage() {
   const seesAll = isAdmin || isOverseer;
   const [boardDeptId, setBoardDeptId] = useState<number | null>(null); // 반별 현황에서 보는 부서
   const [printOpen, setPrintOpen] = useState(false); // 인쇄 방법 고르기 창
-  const [boardReady, setBoardReady] = useState<number | null>(null); // 반별 현황을 다 불러온 부서
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null); // 인쇄할 것
+  const [printLoaded, setPrintLoaded] = useState<Set<number>>(new Set()); // 인쇄용 반별 현황을 다 불러온 부서
+
+  // 인쇄할 반별 현황을 모두 불러오면 인쇄 (globals.css 의 @media print 가 body 의 data-print-* 로 고른 것만 인쇄)
+  useEffect(() => {
+    if (!printJob || !printJob.depts.every((id) => printLoaded.has(id))) return;
+    const body = document.body;
+    body.dataset.print = "1";
+    if (printJob.depts.length > 0) body.dataset.printBoard = "1";
+    if (printJob.table) body.dataset.printTable = "1";
+    const done = () => {
+      delete body.dataset.print; delete body.dataset.printBoard; delete body.dataset.printTable;
+      window.removeEventListener("afterprint", done);
+      setPrintJob(null);
+    };
+    window.addEventListener("afterprint", done);
+    const t = setTimeout(() => window.print(), 50);
+    return () => clearTimeout(t);
+  }, [printJob, printLoaded]);
   const supabase = useMemo(() => createClient(), []);
 
   const [sundays, setSundays] = useState<string[]>([]); // 최신순
@@ -116,7 +137,7 @@ export default function HomePage() {
       <div className="toolbar">
         <h1>출석 현황</h1>
         <span className="muted">{sundayLabel(latest)} 기준 · {seesAll ? "전체 부서" : "담당 부서"}</span>
-        {managed.length > 0 && boardDept
+        {managed.length > 0
           ? <button type="button" className="secondary print-btn" onClick={() => setPrintOpen(true)}>🖨 인쇄</button>
           : <PrintButton />}
       </div>
@@ -125,9 +146,21 @@ export default function HomePage() {
         <p className="notice">담당 부서가 없습니다. {isAdmin ? "설정 → 부서 관리에서 부서를 만들어 주세요." : "관리자에게 문의해 주세요."}</p>
       )}
 
-      {printOpen && boardDept && (
-        <PrintChooser departments={managed} board={boardDept} ready={boardReady === boardDept.id}
-          onBoardChange={(id) => setBoardDeptId(id)} onClose={() => setPrintOpen(false)} />
+      {printOpen && (
+        <PrintChooser departments={managed} initial={boardDept?.id ?? null} onClose={() => setPrintOpen(false)}
+          onPrint={(job) => { setPrintOpen(false); setPrintLoaded(new Set()); setPrintJob(job); }} />
+      )}
+      {printJob && printJob.depts.some((id) => !printLoaded.has(id)) && (
+        <p className="notice no-print">인쇄할 내용을 불러오는 중...</p>
+      )}
+      {/* 인쇄용 반별 현황 (화면에는 안 보임) */}
+      {printJob && printJob.depts.length > 0 && (
+        <div className="print-boards">
+          {managed.filter((d) => printJob.depts.includes(d.id)).map((d) => (
+            <ClassBoard key={`p${d.id}`} department={d} latest={latest}
+              onLoaded={(id) => setPrintLoaded((cur) => new Set(cur).add(id))} />
+          ))}
+        </div>
       )}
 
       <div className="print-summary">
@@ -158,7 +191,7 @@ export default function HomePage() {
               <DepartmentSelect departments={managed} selected={boardDept} onChange={setBoardDeptId} />
             </div>
           )}
-          <ClassBoard key={boardDept.id} department={boardDept} latest={latest} onLoaded={setBoardReady} />
+          <ClassBoard key={boardDept.id} department={boardDept} latest={latest} />
           {/* 결석 사유: 교역자만 (개인 정보라 인쇄에서는 뺌) */}
           {isPastorOf(boardDept.id) && (
             <div className="no-print"><AbsenceReasonsCard key={`r${boardDept.id}`} department={boardDept} latest={latest} /></div>
@@ -263,54 +296,68 @@ function StatCard({
 }
 
 /**
- * 홈 인쇄 방법 고르기
- * 1. 반별 출석 현황: 부서를 골라 그 부서의 반별 출석만 인쇄
- * 2. 전체 부서 한 달 출석 현황: '최근 4주 출석 인원' 표만 인쇄
+ * 홈 인쇄할 것 고르기 (체크박스, 여러 개 가능)
+ * 1. 반별 출석 현황: 인쇄할 부서를 체크 (전체 선택 가능). 부서마다 새 쪽에서 시작
+ * 2. 전체 부서 한 달 출석 현황: '최근 4주 출석 인원' 표
  */
-function PrintChooser({ departments, board, ready, onBoardChange, onClose }: {
-  departments: Department[]; board: Department; ready: boolean;
-  onBoardChange: (id: number) => void; onClose: () => void;
+function PrintChooser({ departments, initial, onPrint, onClose }: {
+  departments: Department[]; initial: number | null;
+  onPrint: (job: PrintJob) => void; onClose: () => void;
 }) {
-  const [mode, setMode] = useState<"board" | "all">("board");
-
-  function print() {
-    document.body.dataset.print = mode; // globals.css 의 @media print 가 이 값으로 고른 부분만 인쇄
-    const done = () => { delete document.body.dataset.print; window.removeEventListener("afterprint", done); };
-    window.addEventListener("afterprint", done);
-    onClose();
-    // 창이 닫힌 화면으로 바뀐 뒤 인쇄
-    setTimeout(() => window.print(), 50);
-  }
+  const [board, setBoard] = useState(true);
+  const [table, setTable] = useState(false);
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(initial != null ? [initial] : []));
+  const allPicked = departments.length > 0 && departments.every((d) => picked.has(d.id));
+  const toggle = (id: number) => setPicked((cur) => {
+    const next = new Set(cur);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const depts = board ? departments.filter((d) => picked.has(d.id)).map((d) => d.id) : [];
+  const canPrint = depts.length > 0 || table;
 
   return (
     <div className="install-overlay no-print" role="dialog" aria-modal="true" aria-labelledby="print-title"
       onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="card install-help print-chooser">
         <h2 id="print-title">무엇을 인쇄할까요?</h2>
+        <p className="muted small">여러 개를 함께 고를 수 있습니다.</p>
         <label className="print-option">
-          <input type="radio" name="print-mode" checked={mode === "board"} onChange={() => setMode("board")} />
+          <input type="checkbox" checked={board} onChange={(e) => setBoard(e.target.checked)} />
           <span>
             <strong>1. 반별 출석 현황</strong>
             <span className="muted small">고른 부서의 반별 최근 8주 출석 (장기 결석자 목록은 빠짐)</span>
           </span>
         </label>
-        {mode === "board" && (
+        {board && (
           <div className="print-dept">
-            <DepartmentSelect departments={departments} selected={board} onChange={onBoardChange} />
-            {!ready && <span className="muted small">불러오는 중...</span>}
+            {departments.length > 1 && (
+              <label className="inline">
+                <input type="checkbox" checked={allPicked}
+                  onChange={(e) => setPicked(new Set(e.target.checked ? departments.map((d) => d.id) : []))} />
+                <strong>전체 부서</strong>
+              </label>
+            )}
+            {departments.map((d) => (
+              <label key={d.id} className="inline">
+                <input type="checkbox" checked={picked.has(d.id)} onChange={() => toggle(d.id)} />
+                {d.name}
+              </label>
+            ))}
           </div>
         )}
         <label className="print-option">
-          <input type="radio" name="print-mode" checked={mode === "all"} onChange={() => setMode("all")} />
+          <input type="checkbox" checked={table} onChange={(e) => setTable(e.target.checked)} />
           <span>
             <strong>2. 전체 부서 한 달 출석 현황</strong>
             <span className="muted small">부서별 최근 {WEEKS}주 출석 인원 표</span>
           </span>
         </label>
         <div className="actions">
-          <button onClick={print} disabled={mode === "board" && !ready}>🖨 인쇄</button>
+          <button onClick={() => onPrint({ depts, table })} disabled={!canPrint}>🖨 인쇄</button>
           <button className="secondary" onClick={onClose}>취소</button>
         </div>
+        {!canPrint && <p className="muted small">인쇄할 것을 하나 이상 골라 주세요.</p>}
       </div>
     </div>
   );
