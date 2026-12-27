@@ -294,6 +294,20 @@ table.roster td.actions button { padding: .25rem .6rem; font-size: .9rem; }
   body[data-print] .print-summary, body[data-print] .print-board,
   body[data-print]:not([data-print-table]) .print-all { display: none !important; }
   body[data-print-board] .print-boards { display: block; }
-  .print-boards > section + section, body[data-print-board] .print-all { break-before: page; }
+  /* 빈 공간 줄이기: 부서(카드)는 쪽 중간에서 잘리지 않게만 하고, 한 쪽에 여러 개를 이어서 배치 */
+  .print-boards > section, .print-all { break-inside: avoid; }
+  /* 짧은 '한 달 출석 인원' 표를 제목 바로 아래(맨 앞)에 */
+  body[data-print] main.container { display: flex; flex-direction: column; }
+  body[data-print] main.container > .toolbar:first-child { order: -2; }
+  body[data-print] .print-all { order: -1; }
+  h1 { font-size: 15pt; margin: 0; }
+  h2 { font-size: 12pt; margin: 0 0 .3rem; }
+  .toolbar { margin-bottom: .4rem; }
+  .card { padding: .5rem .7rem; margin-bottom: .5rem; border-radius: 6px; }
+  .card-head { gap: .5rem; align-items: center; }
+  th, td { padding: .18rem .4rem !important; }
+  .small, .muted.small { font-size: 8pt; }
+  .card > p.small { margin: .25rem 0 0; }
+  .print-boards > section:not(:last-child) > p.muted.small { display: none; } /* 설명 문구는 마지막에 한 번만 */
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
