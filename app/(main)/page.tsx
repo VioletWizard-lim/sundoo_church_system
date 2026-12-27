@@ -13,7 +13,7 @@ import PrintButton from "@/components/PrintButton";
 import ClassBoard from "@/components/ClassBoard";
 import AbsenceReasonsCard from "@/components/AbsenceReasonsCard";
 
-const WEEKS = 8; // 최근 몇 주를 보여줄지
+const WEEKS = 4; // 최근 몇 주를 보여줄지 (한 달)
 
 interface CountRow { department_id: number; date: string; class_name: string; present_count: number }
 interface Week { present: number; members: number; visitors: number; entered: boolean; held: boolean }
