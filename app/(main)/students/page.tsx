@@ -323,7 +323,11 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
           </thead>
           <tbody>
             {pageRows.map((r) => (
-              <tr key={r.id} className={r.is_active ? "" : "inactive"}>
+              <tr key={r.id} className={[
+                r.is_active ? "" : "inactive",
+                // 인쇄할 때 장기 결석자는 뺀다 ('장기 결석' 반 필터로 볼 때는 인쇄)
+                classFilter !== "absent" && r.is_active && isLongAbsent(absences.get(r.id)) ? "no-print" : "",
+              ].join(" ").trim() || undefined}>
                 <td>{r.member_type === "visitor" ? "새친구" : (r.class_name ?? "-")}</td>
                 <td>
                   {r.name}

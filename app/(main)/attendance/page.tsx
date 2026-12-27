@@ -306,7 +306,7 @@ function AttendanceSheet({ department, date, canManage, myUserId, isPastor, view
             <span className="value">{memberPresent}<small> / {enrolled.length}명 ({rate}%)</small></span>
           </div>
           {longAbsent.length > 0 && (
-            <div>
+            <div className="no-print">
               <span className="label">장기 결석자</span>
               <span className="value">{longAbsentPresent}<small> / {longAbsent.length}명 출석</small></span>
             </div>
@@ -330,7 +330,7 @@ function AttendanceSheet({ department, date, canManage, myUserId, isPastor, view
             {g.list.map((s) => {
               const m = marks[s.id];
               return (
-                <li key={s.id} className={m?.present ? "present" : ""}>
+                <li key={s.id} className={[m?.present ? "present" : "", !m?.present && isLongAbsent(absences.get(s.id)) ? "no-print" : ""].join(" ").trim() || undefined}>
                   <label className="inline grow">
                     <input type="checkbox" checked={!!m?.present} disabled={viewOnly}
                       onChange={(e) => update(s.id, { present: e.target.checked })} />

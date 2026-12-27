@@ -13,7 +13,7 @@ import PrintButton from "@/components/PrintButton";
 import ClassBoard from "@/components/ClassBoard";
 import AbsenceReasonsCard from "@/components/AbsenceReasonsCard";
 
-const WEEKS = 8; // 최근 몇 주를 보여줄지
+const WEEKS = 4; // 최근 몇 주를 보여줄지 (한 달)
 
 interface CountRow { department_id: number; date: string; class_name: string; present_count: number }
 interface Week { present: number; members: number; visitors: number; entered: boolean; held: boolean }
@@ -30,6 +30,8 @@ export default function HomePage() {
   // 관리자·교육목사: 전체 부서 현황을 본다
   const seesAll = isAdmin || isOverseer;
   const [boardDeptId, setBoardDeptId] = useState<number | null>(null); // 반별 현황에서 보는 부서
+  const [printOpen, setPrintOpen] = useState(false); // 인쇄 방법 고르기 창
+  const [boardReady, setBoardReady] = useState<number | null>(null); // 반별 현황을 다 불러온 부서
   const supabase = useMemo(() => createClient(), []);
 
   const [sundays, setSundays] = useState<string[]>([]); // 최신순
@@ -114,13 +116,21 @@ export default function HomePage() {
       <div className="toolbar">
         <h1>출석 현황</h1>
         <span className="muted">{sundayLabel(latest)} 기준 · {seesAll ? "전체 부서" : "담당 부서"}</span>
-        <PrintButton />
+        {managed.length > 0 && boardDept
+          ? <button type="button" className="secondary print-btn" onClick={() => setPrintOpen(true)}>🖨 인쇄</button>
+          : <PrintButton />}
       </div>
 
       {deps.departments.length === 0 && (
         <p className="notice">담당 부서가 없습니다. {isAdmin ? "설정 → 부서 관리에서 부서를 만들어 주세요." : "관리자에게 문의해 주세요."}</p>
       )}
 
+      {printOpen && boardDept && (
+        <PrintChooser departments={managed} board={boardDept} ready={boardReady === boardDept.id}
+          onBoardChange={(id) => setBoardDeptId(id)} onClose={() => setPrintOpen(false)} />
+      )}
+
+      <div className="print-summary">
       {seesAll && deps.departments.length > 1 && (
         <StatCard title="전체" subtitle={`${deps.departments.length}개 부서`}
           enrolled={totalEnrolled} now={week(null, latest)} before={week(null, prev)} highlight
@@ -137,24 +147,27 @@ export default function HomePage() {
             onClick={() => openAttendance(d)} />
         ))}
       </div>
+      </div>
 
       {/* 관리자·교역자·서기: 담당 부서의 반별 출석 현황 */}
       {managed.length > 0 && boardDept && (
-        <>
+        <div className="print-board">
           {managed.length > 1 && (
-            <div className="toolbar">
+            <div className="toolbar no-print">
               <strong>반별 출석 현황</strong>
               <DepartmentSelect departments={managed} selected={boardDept} onChange={setBoardDeptId} />
             </div>
           )}
-          <ClassBoard key={boardDept.id} department={boardDept} latest={latest} />
-          {/* 결석 사유: 교역자만 */}
-          {isPastorOf(boardDept.id) && <AbsenceReasonsCard key={`r${boardDept.id}`} department={boardDept} latest={latest} />}
-        </>
+          <ClassBoard key={boardDept.id} department={boardDept} latest={latest} onLoaded={setBoardReady} />
+          {/* 결석 사유: 교역자만 (개인 정보라 인쇄에서는 뺌) */}
+          {isPastorOf(boardDept.id) && (
+            <div className="no-print"><AbsenceReasonsCard key={`r${boardDept.id}`} department={boardDept} latest={latest} /></div>
+          )}
+        </div>
       )}
 
       {deps.departments.length > 0 && (
-        <section className="card">
+        <section className="card print-all">
           <h2>최근 {WEEKS}주 출석 인원</h2>
           <div className="table-wrap">
             <table className="headcount">
@@ -246,5 +259,59 @@ function StatCard({
       title="눌러서 출석 체크로 이동">{body}</button>
   ) : (
     <div className={`card dash-card${highlight ? " highlight" : ""}`}>{body}</div>
+  );
+}
+
+/**
+ * 홈 인쇄 방법 고르기
+ * 1. 반별 출석 현황: 부서를 골라 그 부서의 반별 출석만 인쇄
+ * 2. 전체 부서 한 달 출석 현황: '최근 4주 출석 인원' 표만 인쇄
+ */
+function PrintChooser({ departments, board, ready, onBoardChange, onClose }: {
+  departments: Department[]; board: Department; ready: boolean;
+  onBoardChange: (id: number) => void; onClose: () => void;
+}) {
+  const [mode, setMode] = useState<"board" | "all">("board");
+
+  function print() {
+    document.body.dataset.print = mode; // globals.css 의 @media print 가 이 값으로 고른 부분만 인쇄
+    const done = () => { delete document.body.dataset.print; window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    onClose();
+    // 창이 닫힌 화면으로 바뀐 뒤 인쇄
+    setTimeout(() => window.print(), 50);
+  }
+
+  return (
+    <div className="install-overlay no-print" role="dialog" aria-modal="true" aria-labelledby="print-title"
+      onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="card install-help print-chooser">
+        <h2 id="print-title">무엇을 인쇄할까요?</h2>
+        <label className="print-option">
+          <input type="radio" name="print-mode" checked={mode === "board"} onChange={() => setMode("board")} />
+          <span>
+            <strong>1. 반별 출석 현황</strong>
+            <span className="muted small">고른 부서의 반별 최근 8주 출석 (장기 결석자 목록은 빠짐)</span>
+          </span>
+        </label>
+        {mode === "board" && (
+          <div className="print-dept">
+            <DepartmentSelect departments={departments} selected={board} onChange={onBoardChange} />
+            {!ready && <span className="muted small">불러오는 중...</span>}
+          </div>
+        )}
+        <label className="print-option">
+          <input type="radio" name="print-mode" checked={mode === "all"} onChange={() => setMode("all")} />
+          <span>
+            <strong>2. 전체 부서 한 달 출석 현황</strong>
+            <span className="muted small">부서별 최근 {WEEKS}주 출석 인원 표</span>
+          </span>
+        </label>
+        <div className="actions">
+          <button onClick={print} disabled={mode === "board" && !ready}>🖨 인쇄</button>
+          <button className="secondary" onClick={onClose}>취소</button>
+        </div>
+      </div>
+    </div>
   );
 }
