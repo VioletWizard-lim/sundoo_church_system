@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import { useDepartments } from "@/lib/useDepartments";
 import { useMe } from "@/lib/useMe";
 import DepartmentSelect from "@/components/DepartmentSelect";
+import PrintButton from "@/components/PrintButton";
 import BulkImport from "@/components/BulkImport";
 import StudentNotes from "@/components/StudentNotes";
 import { lastSunday, toYmd } from "@/lib/date";
@@ -20,14 +22,18 @@ type ClassFilter = "all" | "none" | "visitor" | "absent" | number;
 
 export default function StudentsPage() {
   const { departments, selected, setSelectedId, loading } = useDepartments();
-  const { me, canManage, isPastorOf, loading: meLoading } = useMe();
+  const { me, canManage, isPastorOf, isViewOnly, loading: meLoading } = useMe();
 
   return (
     <>
       <div className="toolbar">
         <h1>학생 명부</h1>
         <DepartmentSelect departments={departments} selected={selected} onChange={setSelectedId} />
+        <PrintButton />
       </div>
+      {selected && isViewOnly(selected.id) && (
+        <p className="notice">교육목사 권한으로 보는 중입니다. 이 부서의 학생 명부는 볼 수만 있습니다.</p>
+      )}
       {loading || meLoading ? <p>불러오는 중...</p> : selected && (
         <StudentList key={selected.id} department={selected} canManage={canManage(selected.id)}
           myUserId={me?.user_id ?? null} isPastor={isPastorOf(selected.id)} />
@@ -62,6 +68,18 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState<ClassFilter>("all");
   const [page, setPage] = useState(1);
+  // 인쇄할 때는 페이지를 나누지 않고 지금 걸러진 학생을 모두 보여 줌
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
+  }, []);
   const formRef = useRef<HTMLFormElement>(null);
   const notesRef = useRef<HTMLDivElement>(null);
   const [notesFor, setNotesFor] = useState<StudentSummary | null>(null); // 메모를 보고 있는 학생
@@ -156,7 +174,7 @@ function StudentList({ department, canManage, myUserId, isPastor }: {
   // 페이지 나누기
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const curPage = Math.min(page, pageCount);
-  const pageRows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const pageRows = printing ? filtered : filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
   const filterOptions: { value: ClassFilter; label: string }[] = [
     { value: "all", label: "전체" },
     ...classes.map((c) => ({ value: c.id as ClassFilter, label: c.name })),

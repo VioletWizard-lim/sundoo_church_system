@@ -293,13 +293,17 @@ export async function updateMyName(name: string): Promise<Result> {
  * - role 이 null 이면 역할은 그대로
  * - role 이 'admin' 이면 관리자로 지정 (모든 부서)
  * - role 이 교역자/서기/교사면 해당 부서에서의 역할로 지정 (관리자였다면 관리자 해제)
+ * - isOverseer 를 주면 교육목사(모든 부서 보기 전용) 권한을 켜거나 끔. 주지 않으면 그대로
  */
 export async function adminUpdateAccount(
   targetUserId: string,
-  input: { name: string; loginId?: string; role: StaffRole | "admin" | null; departmentId: number | null },
+  input: { name: string; loginId?: string; role: StaffRole | "admin" | null; departmentId: number | null; isOverseer?: boolean },
 ): Promise<Result> {
   const caller = await getCaller();
   if (!caller?.isAdmin) return DENIED;
+  if (input.isOverseer !== undefined && typeof input.isOverseer !== "boolean") {
+    return { ok: false, error: "교육목사 설정 값이 올바르지 않습니다." };
+  }
   const name = cleanName(input.name);
   if (!name) return { ok: false, error: "이름을 1~30자로 입력해 주세요." };
   const role = input.role;
@@ -353,8 +357,9 @@ export async function adminUpdateAccount(
     }
   }
 
-  const update: { name: string; login_id?: string; is_admin?: boolean } = { name };
+  const update: { name: string; login_id?: string; is_admin?: boolean; is_overseer?: boolean } = { name };
   if (newLoginId) update.login_id = newLoginId;
+  if (input.isOverseer !== undefined) update.is_overseer = input.isOverseer;
   if (role === "admin") update.is_admin = true;
   else if (role !== null) update.is_admin = false;
   const { error } = await admin.from("staff").update(update).eq("user_id", targetUserId);

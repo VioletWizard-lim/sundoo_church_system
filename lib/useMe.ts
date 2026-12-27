@@ -45,5 +45,10 @@ export function useMe() {
   const isPastorOf = (departmentId: number | undefined | null) =>
     memberships.some((m) => m.department_id === departmentId && m.role === "pastor");
 
-  return { me, memberships, loading, error, canManage, rankIn, isPastorOf, isAdmin: !!me?.is_admin };
+  // 교육목사: 모든 부서를 볼 수만 있음 (자기 부서에서는 원래 역할 그대로)
+  const isOverseer = !!me?.is_overseer;
+  // 이 부서를 보기만 하는가 (소속이 아닌데 교육목사라서 보이는 부서)
+  const isViewOnly = (departmentId: number | undefined | null) => rankIn(departmentId) === 0 && isOverseer;
+
+  return { me, memberships, loading, error, canManage, rankIn, isPastorOf, isOverseer, isViewOnly, isAdmin: !!me?.is_admin };
 }
