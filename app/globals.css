@@ -267,7 +267,8 @@ table.roster td.actions button { padding: .25rem .6rem; font-size: .9rem; }
 .print-option { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem 0; cursor: pointer; }
 .print-option > span { display: flex; flex-direction: column; gap: .15rem; }
 .print-option input { margin-top: .25rem; }
-.print-dept { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: 0 0 .5rem 1.6rem; }
+.print-dept { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; padding: 0 0 .5rem 1.6rem; }
+.print-boards { display: none; }
 .print-chooser .actions { margin-top: .75rem; }
 
 /* 화면 인쇄 (🖨 인쇄 버튼, 브라우저 인쇄): 메뉴·버튼은 빼고 내용만 */
@@ -290,7 +291,9 @@ table.roster td.actions button { padding: .25rem .6rem; font-size: .9rem; }
   input::placeholder { color: transparent; }
   .notice { border: 1px solid #bbb; background: #fff; }
   /* 홈 인쇄: 고른 부분만 */
-  body[data-print="board"] .print-summary, body[data-print="board"] .print-all,
-  body[data-print="all"] .print-summary, body[data-print="all"] .print-board { display: none !important; }
+  body[data-print] .print-summary, body[data-print] .print-board,
+  body[data-print]:not([data-print-table]) .print-all { display: none !important; }
+  body[data-print-board] .print-boards { display: block; }
+  .print-boards > section + section, body[data-print-board] .print-all { break-before: page; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
